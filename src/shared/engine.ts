@@ -6,15 +6,14 @@ import {
   type Attribute,
   type BattleLogEntry,
   type BoardCharacter,
-  type BoardItem,
   type CardInstance,
   type ChainLink,
   type ClientGameView,
   type DeckList,
   type DeckType,
   type GameAction,
-  type GamePhase,
   type GameState,
+  type ItemCard,
   type PlayerPublicView,
   type PlayerSeat,
   type PlayerState,
@@ -86,8 +85,52 @@ function createEmptyPlayer(seat: PlayerSeat, name: string): PlayerState {
     playedCardNamesThisTurn: [],
     freeSummonUsed: false,
     hpAllowanceRemaining: 60,
+    cannotDrawMainThisTurn: false,
+    cannotSummonThisTurn: false,
+    cannotAttackThisTurn: false,
+    cannotUseMovesThisTurn: false,
+    strategistCharZone: null,
+    trappedCharZones: [],
+    keysPlayedThisRound: 0,
+    keysLockedUntilTurn: null,
+    interactedAnyThisTurn: false,
     mulliganDone: false,
     handRevealedToOpponent: false,
+  };
+}
+
+function createBoardCharacter(inst: CardInstance, turnNumber: number, note = ""): BoardCharacter {
+  const charCard = getCharacterCard(inst.cardId)!;
+  const startCounters = charCard.name === "Naruto" ? 1 : charCard.name === "Franky" ? 3 : 0;
+  return {
+    instanceId: inst.instanceId,
+    cardId: inst.cardId,
+    owner: inst.owner,
+    currentHp: charCard.hp,
+    maxHp: charCard.hp,
+    shields: 0,
+    counters: startCounters,
+    samehadaCounters: 0,
+    orakelHits: 0,
+    poisonTurns: 0,
+    statuses: [],
+    incurableStatuses: [],
+    statusExpiries: {},
+    lockedByInstanceId: null,
+    abilityUsed: false,
+    abilityDisabled: false,
+    abilityDisabledUntilTurn: null,
+    magicAttacksBlockedUntilTurn: null,
+    movesUsedThisTurn: 0,
+    movedThisTurn: false,
+    interactedThisTurn: true,
+    summonedTurn: turnNumber,
+    equips: [],
+    extraAttributes: [],
+    overrideAnime: null,
+    bonusDamage: 0,
+    timedEffects: [],
+    notes: note,
   };
 }
 
@@ -126,6 +169,8 @@ function otherSeat(seat: PlayerSeat): PlayerSeat {
 }
 
 export function getEffectiveAttributes(char: BoardCharacter): Attribute[] {
+  const tempAttr = char.timedEffects.find((e) => e.kind === "TEMP_ATTRIBUTE")?.attribute;
+  if (tempAttr) return [tempAttr];
   const card = getCharacterCard(char.cardId);
   if (!card) return [];
   return Array.from(
@@ -165,18 +210,38 @@ export function isItemQuickNow(player: PlayerState, cardId: string): boolean {
   return false;
 }
 
-export function canCharacterAttackDirect(opponent: PlayerState): boolean {
-  const chars = opponent.characters.filter((c): c is BoardCharacter => c !== null);
-  if (chars.length === 0) return true;
-  // Rule: "Besitzt der Gegner keine Charaktere oder nur Charaktere, die direkte Angriffe nicht verhindern"
-  // Glossary: Unangreifbar does NOT prevent direct attacks.
-  return chars.every((c) => c.statuses.includes("Unangreifbar"));
-}
-
 function isAbilityPassiveDisabled(state: GameState, char: BoardCharacter): boolean {
   if (char.abilityDisabled) return true;
   if (hasActivePerma(state, "ANY", "Shutdown")) return true;
   return false;
+}
+
+export function isCharacterUntargetable(state: GameState | null, seat: PlayerSeat, char: BoardCharacter): boolean {
+  if (char.statuses.includes("Unangreifbar")) return true;
+  if (!state) return false;
+  const card = getCharacterCard(char.cardId);
+  if (!card) return false;
+  // Wave: "Fass Kurome nicht an!" -> Kurome is unangreifbar while owner has active Wave
+  if (card.name === "Kurome") {
+    const hasWave = state.players[seat].characters.some(
+      (ally) =>
+        ally !== null &&
+        getCharacterCard(ally.cardId)?.name === "Wave" &&
+        !isAbilityPassiveDisabled(state, ally)
+    );
+    if (hasWave) return true;
+  }
+  // Meer: Juvia is unangreifbar
+  if (card.name === "Juvia" && hasActivePerma(state, "ANY", "Meer")) {
+    return true;
+  }
+  return false;
+}
+
+export function canCharacterAttackDirect(opponent: PlayerState, state?: GameState): boolean {
+  const chars = opponent.characters.filter((c): c is BoardCharacter => c !== null);
+  if (chars.length === 0) return true;
+  return chars.every((c) => isCharacterUntargetable(state ?? null, opponent.seat, c));
 }
 
 function hasPassiveUnstoppable(state: GameState, char: BoardCharacter): boolean {
@@ -190,6 +255,13 @@ function hasPassiveUnstoppable(state: GameState, char: BoardCharacter): boolean 
   }
   if (name === "Carrot" && hasActivePerma(state, "ANY", "Vollmond")) return true;
   if (
+    name === "Noelle" &&
+    hasActivePerma(state, "ANY", "Meer") &&
+    char.timedEffects.some((e) => e.kind === "VALKYRIE_DRESS")
+  ) {
+    return true;
+  }
+  if (
     name === "Kisame" &&
     hasActivePerma(state, "ANY", "Meer") &&
     char.equips.some((e) => getCard(e.cardId).name === "Samehada")
@@ -197,6 +269,89 @@ function hasPassiveUnstoppable(state: GameState, char: BoardCharacter): boolean 
     return true;
   }
   return false;
+}
+
+export function getEffectiveMineCounters(state: GameState, char: BoardCharacter): number {
+  const card = getCharacterCard(char.cardId);
+  if (!card || card.name !== "Mine" || isAbilityPassiveDisabled(state, char)) return char.counters;
+  let hpCounters = 0;
+  if (char.currentHp < 10) hpCounters = 3;
+  else if (char.currentHp < 30) hpCounters = 2;
+  else if (char.currentHp < 50) hpCounters = 1;
+  const negCount = char.statuses.filter((s) => NEGATIVE_STATUSES.includes(s)).length;
+  return hpCounters + negCount + char.counters;
+}
+
+interface EquipRestriction {
+  allowedChars?: string[];
+  allowedAnime?: string;
+}
+
+const EQUIP_RESTRICTIONS: Record<string, EquipRestriction> = {
+  Grimoire: { allowedAnime: "Black Clover" },
+  Murasame: { allowedChars: ["Akame"] },
+  Mastema: { allowedChars: ["Wave"] },
+  Bell: { allowedChars: ["Yuno"] },
+  Blitzflammendrachenmodus: { allowedChars: ["Natsu"] },
+  Schatteneisendrachenmodus: { allowedChars: ["Gajeel"] },
+  Samehada: { allowedChars: ["Kisame"] },
+  "Devil Slayer": { allowedChars: ["Gray"] },
+  "Star Dress": { allowedChars: ["Lucy"], allowedAnime: "Fairy Tail" },
+  "Raid-Suit": { allowedChars: ["Reiju", "Sanji"] },
+  "Zorros Schwert": { allowedChars: ["Zorro"] },
+  Lesezeichen: { allowedChars: ["Chrollo"] },
+};
+
+export function validateEquipTarget(
+  state: GameState,
+  itemDef: ItemCard,
+  targetChar: BoardCharacter
+): { ok: boolean; error?: string } {
+  const targetDef = getCharacterCard(targetChar.cardId);
+  if (!targetDef) return { ok: false, error: "Ungültiges Equip-Ziel." };
+
+  const passiveActive = !isAbilityPassiveDisabled(state, targetChar);
+  const isMei = targetDef.name === "Mei Hatsume" && passiveActive;
+  const isChelsea = targetDef.name === "Chelsea" && passiveActive;
+
+  const maxEquips = isMei
+    ? 2
+    : itemDef.name === "Zorros Schwert" && (targetDef.name === "Zorro" || isChelsea)
+      ? 3
+      : 1;
+
+  if (targetChar.equips.length >= maxEquips) {
+    return { ok: false, error: `${targetDef.name} kann kein weiteres Equip-Item tragen (Max ${maxEquips}).` };
+  }
+
+  // Mei Hatsume ignores ALL name and anime restrictions
+  if (isMei) return { ok: true };
+
+  const rule = EQUIP_RESTRICTIONS[itemDef.name];
+  if (!rule) return { ok: true };
+
+  // Chelsea (Gaea Foundation): items mentioning a character by name also work on Chelsea
+  if (rule.allowedChars) {
+    if (isChelsea) return { ok: true };
+    if (!rule.allowedChars.includes(targetDef.name)) {
+      return {
+        ok: false,
+        error: `"${itemDef.name}" kann nur auf ${rule.allowedChars.join(" oder ")} ausgerüstet werden.`,
+      };
+    }
+  }
+
+  if (rule.allowedAnime) {
+    const anime = getEffectiveAnime(targetChar);
+    if (anime.toLowerCase() !== rule.allowedAnime.toLowerCase()) {
+      return {
+        ok: false,
+        error: `"${itemDef.name}" kann nur auf einen "${rule.allowedAnime}"-Charakter ausgerüstet werden.`,
+      };
+    }
+  }
+
+  return { ok: true };
 }
 
 function checkStatusImmunity(char: BoardCharacter, status: StatusEffect): boolean {
@@ -221,23 +376,33 @@ function applyStatusToCharacter(
   state: GameState,
   char: BoardCharacter,
   status: StatusEffect,
-  incurable = false,
-  bypassImmunity = false
+  options: {
+    incurable?: boolean;
+    bypassImmunity?: boolean;
+    expiresAfterTurn?: number;
+    lockedByInstanceId?: string;
+  } = {}
 ): boolean {
-  if (!bypassImmunity && checkStatusImmunity(char, status)) {
+  if (!options.bypassImmunity && checkStatusImmunity(char, status)) {
     addLog(state, "SYSTEM", `${getCard(char.cardId).name} ist immun gegen ${status}.`, "combat");
     return false;
   }
   if (!char.statuses.includes(status)) {
     char.statuses.push(status);
   }
-  if (incurable && !char.incurableStatuses.includes(status)) {
+  if (options.incurable && !char.incurableStatuses.includes(status)) {
     char.incurableStatuses.push(status);
   }
+  if (options.expiresAfterTurn !== undefined) {
+    const prev = char.statusExpiries[status];
+    char.statusExpiries[status] = prev !== undefined ? Math.max(prev, options.expiresAfterTurn) : options.expiresAfterTurn;
+  }
   if (status === "Gesperrt") {
-    // Glossary: "falls es sich um einen Charakter handelt, verliert er zusätzlich alle Schilde und Zähler"
     char.shields = 0;
     char.counters = 0;
+    if (options.lockedByInstanceId) {
+      char.lockedByInstanceId = options.lockedByInstanceId;
+    }
   }
   return true;
 }
@@ -246,9 +411,19 @@ function drawFromDeck(
   state: GameState,
   seat: PlayerSeat,
   deck: DeckType,
-  ignoreALimit = false
+  ignoreALimit = false,
+  isTurnDraw = false
 ): CardInstance | null {
   const player = state.players[seat];
+  if (deck === "M" && !isTurnDraw && player.cannotDrawMainThisTurn) {
+    addLog(
+      state,
+      seat,
+      `${player.name} darf diesen Zug keine weiteren M-Deck-Karten ziehen (Das Herz der Karten).`,
+      "info"
+    );
+    return null;
+  }
   if (deck === "A") {
     if (!ignoreALimit && player.handA.length >= 3) {
       addLog(
@@ -268,6 +443,24 @@ function drawFromDeck(
     if (!card) return null;
     player.handM.push(card);
     return card;
+  }
+}
+
+function releaseLinkedLocks(state: GameState, sourceInstanceId: string) {
+  for (const p of state.players) {
+    for (const c of p.characters) {
+      if (c && c.lockedByInstanceId === sourceInstanceId) {
+        c.statuses = c.statuses.filter((s) => s !== "Gesperrt");
+        delete c.statusExpiries["Gesperrt"];
+        c.lockedByInstanceId = null;
+        addLog(
+          state,
+          "SYSTEM",
+          `Sperrung auf ${getCard(c.cardId).name} endet automatisch (Verursacher zerstört).`,
+          "info"
+        );
+      }
+    }
   }
 }
 
@@ -310,7 +503,7 @@ function destroyCharacter(
     owner: char.owner,
   });
 
-  // Rule: "Wird der ausgerüstete Charakter zerstört, wird das Equip-Item in das A-Deck zurückgemischt"
+  // Rule: Equip shuffles back into A-Deck on character destruction
   for (const eq of char.equips) {
     const eqOwner = state.players[eq.owner];
     eqOwner.equipDeck.push(eq);
@@ -323,6 +516,9 @@ function destroyCharacter(
     `${getCard(char.cardId).name} wurde zerstört (${reason})${char.equips.length > 0 ? " – Equip(s) ins A-Deck gemischt" : ""}.`,
     "combat"
   );
+
+  // Release any linked locks (Water Lock / Black Whip)
+  releaseLinkedLocks(state, char.instanceId);
   return true;
 }
 
@@ -336,7 +532,6 @@ function bounceCharacter(state: GameState, seat: PlayerSeat, zoneIndex: number):
     cardId: char.cardId,
     owner: char.owner,
   });
-  // Rule: "verlässt er auf andere Weise das Spielfeld, wird das Equip-Item auf den Friedhof gelegt"
   for (const eq of char.equips) {
     state.players[eq.owner].graveyard.push(eq);
   }
@@ -346,13 +541,31 @@ function bounceCharacter(state: GameState, seat: PlayerSeat, zoneIndex: number):
     `${getCard(char.cardId).name} wurde auf die Hand gebounct${char.equips.length > 0 ? " (Equip(s) auf Friedhof)" : ""}.`,
     "action"
   );
+  releaseLinkedLocks(state, char.instanceId);
   return true;
+}
+
+function isItemProtectedByEffect(state: GameState, seat: PlayerSeat): boolean {
+  return state.players[seat].characters.some(
+    (c) => c !== null && c.timedEffects.some((e) => e.kind === "PROTECT_ITEMS")
+  );
 }
 
 function destroyItemZone(state: GameState, seat: PlayerSeat, zoneIndex: number, reason: string): boolean {
   const player = state.players[seat];
   const item = player.items[zoneIndex];
   if (!item) return false;
+
+  if (isItemProtectedByEffect(state, seat)) {
+    addLog(
+      state,
+      seat,
+      `Item "${getCard(item.cardId).name}" ist durch Handflächendrehung vor Zerstörung geschützt!`,
+      "combat"
+    );
+    return false;
+  }
+
   player.items[zoneIndex] = null;
   state.players[item.owner].graveyard.push({
     instanceId: item.instanceId,
@@ -360,7 +573,6 @@ function destroyItemZone(state: GameState, seat: PlayerSeat, zoneIndex: number, 
     owner: item.owner,
   });
 
-  // If this item is currently on the Chain, mark it destroyed so its effect does not resolve!
   for (const link of state.chain) {
     if (link.instanceId === item.instanceId) {
       link.destroyed = true;
@@ -392,10 +604,21 @@ function applyDamageToCharacter(
     return 0;
   }
 
+  // First magic/attack block timed effect (Yami Schwarzes Loch / Yuno Spirit Dive)
+  const blockIdx = char.timedEffects.findIndex(
+    (e) =>
+      e.kind === "BLOCK_FIRST_MAGIC" &&
+      (e.value === 1 || (sourceAttribute !== null && MAGIC_ATTRIBUTES.includes(sourceAttribute)))
+  );
+  if (blockIdx !== -1 && !isEffectDamage) {
+    char.timedEffects.splice(blockIdx, 1);
+    addLog(state, targetSeat, `${name} blockt den ersten Angriff vollständig!`, "combat");
+    return 0;
+  }
+
   // Passive immunities
   const targetAttrs = getEffectiveAttributes(char);
   if (!isAbilityPassiveDisabled(state, char) && card && sourceAttribute) {
-    // Dragon Slayer
     if (card.ability.name === "Dragon Slayer" && targetAttrs.includes(sourceAttribute)) {
       char.bonusDamage += Math.round(amount * 0.5);
       addLog(
@@ -406,12 +629,10 @@ function applyDamageToCharacter(
       );
       return 0;
     }
-    // Asta Antimagie
     if (card.name === "Asta" && MAGIC_ATTRIBUTES.includes(sourceAttribute)) {
       addLog(state, targetSeat, `Antimagie! Asta ist immun gegen ${sourceAttribute}-Magieschaden.`, "combat");
       return 0;
     }
-    // Juvia Water Body
     if (
       card.name === "Juvia" &&
       (sourceAttribute === "Normal" || sourceAttribute === "Kampf" || sourceAttribute === "Metall")
@@ -419,7 +640,6 @@ function applyDamageToCharacter(
       addLog(state, targetSeat, `Water Body! Juvia ist immun gegen ${sourceAttribute}-Schaden.`, "combat");
       return 0;
     }
-    // Killua Assassin Mode
     if (card.name === "Killua" && (sourceAttribute === "Gift" || sourceAttribute === "Blitz")) {
       addLog(state, targetSeat, `Assassin Mode! Killua ist immun gegen ${sourceAttribute}-Schaden.`, "combat");
       return 0;
@@ -460,8 +680,15 @@ function applyDamageToCharacter(
   }
 
   let finalDmg = amount;
-  if (!unstoppable && card?.name === "Killua" && !isAbilityPassiveDisabled(state, char)) {
-    finalDmg = Math.max(0, finalDmg - 10);
+  if (!unstoppable) {
+    if (card?.name === "Killua" && !isAbilityPassiveDisabled(state, char)) {
+      finalDmg = Math.max(0, finalDmg - 10);
+    }
+    // Noelle Nest des Wasserdrachen damage reduction
+    const nest = char.timedEffects.find((e) => e.kind === "NEST_SHIELD");
+    if (nest && !isEffectDamage) {
+      finalDmg = Math.max(0, finalDmg - (nest.value ?? 10));
+    }
   }
 
   // Tenrou Jima check
@@ -566,13 +793,21 @@ export function startMatch(state: GameState, rng: RngFn = defaultRng): { ok: boo
     p.playedCardNamesThisTurn = [];
     p.freeSummonUsed = false;
     p.hpAllowanceRemaining = 60;
+    p.cannotDrawMainThisTurn = false;
+    p.cannotSummonThisTurn = false;
+    p.cannotAttackThisTurn = false;
+    p.cannotUseMovesThisTurn = false;
+    p.strategistCharZone = null;
+    p.trappedCharZones = [];
+    p.keysPlayedThisRound = 0;
+    p.keysLockedUntilTurn = null;
+    p.interactedAnyThisTurn = false;
     p.mulliganDone = false;
     p.handRevealedToOpponent = false;
     instantiateDeck(state, seat, p.deckList!, rng);
 
-    // Rule: "Beide Spieler ziehen zu Beginn 4 Karten vom M-Deck und eine vom A-Deck."
-    for (let i = 0; i < 4; i++) drawFromDeck(state, seat, "M", true);
-    drawFromDeck(state, seat, "A", true);
+    for (let i = 0; i < 4; i++) drawFromDeck(state, seat, "M", true, true);
+    drawFromDeck(state, seat, "A", true, true);
   }
 
   state.phase = "SETUP_MULLIGAN";
@@ -585,21 +820,106 @@ export function startMatch(state: GameState, rng: RngFn = defaultRng): { ok: boo
   return { ok: true };
 }
 
-function enterDrawPhase(state: GameState) {
+function processTurnExpirations(state: GameState, rng: RngFn) {
+  const turn = state.turnNumber;
+
+  for (const seat of [0, 1] as PlayerSeat[]) {
+    const p = state.players[seat];
+    // Reset per-round Schlüssel counter on start of each new round (odd turns)
+    if (turn % 2 === 1) {
+      p.keysPlayedThisRound = 0;
+    }
+    if (p.keysLockedUntilTurn !== null && turn > p.keysLockedUntilTurn) {
+      p.keysLockedUntilTurn = null;
+    }
+
+    for (let z = 0; z < 4; z++) {
+      const char = p.characters[z];
+      if (!char) continue;
+      const charName = getCard(char.cardId).name;
+
+      // Expire timed statuses
+      const expiredStatuses: StatusEffect[] = [];
+      for (const [st, expTurn] of Object.entries(char.statusExpiries) as [StatusEffect, number][]) {
+        if (turn > expTurn) {
+          expiredStatuses.push(st);
+        }
+      }
+      if (expiredStatuses.length > 0) {
+        for (const st of expiredStatuses) {
+          char.statuses = char.statuses.filter((s) => s !== st);
+          delete char.statusExpiries[st];
+          if (st === "Vergiftung") char.poisonTurns = 0;
+          if (st === "Gesperrt") char.lockedByInstanceId = null;
+        }
+        addLog(
+          state,
+          seat,
+          `Timer abgelaufen: ${expiredStatuses.join(", ")} auf ${charName} beendet.`,
+          "info"
+        );
+      }
+
+      // Expire ability disable
+      if (char.abilityDisabledUntilTurn !== null && turn > char.abilityDisabledUntilTurn) {
+        char.abilityDisabled = false;
+        char.abilityDisabledUntilTurn = null;
+        addLog(state, seat, `Fähigkeit von ${charName} ist wieder aktiv.`, "info");
+      }
+
+      // Expire magic attack block
+      if (char.magicAttacksBlockedUntilTurn !== null && turn > char.magicAttacksBlockedUntilTurn) {
+        char.magicAttacksBlockedUntilTurn = null;
+        addLog(state, seat, `Magieangriffe von ${charName} sind wieder freigegeben.`, "info");
+      }
+
+      // Process timedEffects (including Mastema 2-round doom!)
+      const remainingEffects = [];
+      let mastemaTriggered = false;
+      for (const eff of char.timedEffects) {
+        if (turn > eff.expiresAfterTurn) {
+          if (eff.kind === "MASTEMA_DOOM") {
+            mastemaTriggered = true;
+          } else {
+            addLog(state, seat, `Effekt ${eff.kind} auf ${charName} ist abgelaufen.`, "info");
+          }
+        } else {
+          remainingEffects.push(eff);
+        }
+      }
+      char.timedEffects = remainingEffects;
+      if (mastemaTriggered && p.characters[z]) {
+        destroyCharacter(state, seat, z, "Mastema (nach 2 Runden)", rng);
+      }
+    }
+  }
+}
+
+function enterDrawPhase(state: GameState, rng: RngFn) {
   state.turnNumber += 1;
   state.phase = "DRAW";
   state.chain = [];
   state.consecutivePasses = 0;
   state.pendingPhaseAdvance = "MAIN";
 
+  processTurnExpirations(state, rng);
+  if (state.winner !== null) return;
+
   const active = state.players[state.activeSeat];
   active.playedCardNamesThisTurn = [];
   active.freeSummonUsed = hasActivePerma(state, state.activeSeat, "Deine Armut kotzt mich an");
   active.hpAllowanceRemaining = active.freeSummonUsed ? 80 : 60;
+  active.cannotDrawMainThisTurn = false;
+  active.cannotSummonThisTurn = false;
+  active.cannotAttackThisTurn = false;
+  active.cannotUseMovesThisTurn = false;
+  active.strategistCharZone = null;
+  active.interactedAnyThisTurn = false;
 
   for (const c of active.characters) {
     if (c) {
       c.movedThisTurn = false;
+      c.movesUsedThisTurn = 0;
       c.interactedThisTurn = false;
     }
   }
@@ -607,10 +927,8 @@ function enterDrawPhase(state: GameState) {
     if (it) it.interactedThisTurn = false;
   }
 
-  // Draw rules:
-  // Turn 1: only 1 from A-Deck. Turn 2+: 1 from M-Deck + 1 from A-Deck (if handA < 3)
   if (state.turnNumber === 1) {
-    drawFromDeck(state, state.activeSeat, "A");
+    drawFromDeck(state, state.activeSeat, "A", false, true);
     addLog(
       state,
       state.activeSeat,
@@ -618,8 +936,8 @@ function enterDrawPhase(state: GameState) {
       "system"
     );
   } else {
-    drawFromDeck(state, state.activeSeat, "M");
-    drawFromDeck(state, state.activeSeat, "A");
+    drawFromDeck(state, state.activeSeat, "M", false, true);
+    drawFromDeck(state, state.activeSeat, "A", false, true);
     addLog(
       state,
       state.activeSeat,
@@ -628,7 +946,6 @@ function enterDrawPhase(state: GameState) {
     );
   }
 
-  // Opponent gets chance to play Quick-Items / active abilities after Draw
   state.prioritySeat = otherSeat(state.activeSeat);
 }
 
@@ -642,7 +959,6 @@ function enterMainPhase(state: GameState) {
 
 function enterBattlePhase(state: GameState) {
   state.phase = "BATTLE";
-  // Rule: Battle-Phase start allows opponent Quick-Item/Ability reaction
   state.prioritySeat = otherSeat(state.activeSeat);
   state.consecutivePasses = 0;
   state.pendingPhaseAdvance = null;
@@ -659,7 +975,6 @@ function enterEndPhase(state: GameState, rng: RngFn) {
   state.consecutivePasses = 0;
   state.pendingPhaseAdvance = null;
 
-  // Apply End-Phase automatic ticks: Verbrennung (every End Phase), Vergiftung (owner's End Phase), Leone heal, Naruto/Bakugo counters
   for (const seat of [0, 1] as PlayerSeat[]) {
     const p = state.players[seat];
     for (let z = 0; z < 4; z++) {
@@ -667,7 +982,13 @@ function enterEndPhase(state: GameState, rng: RngFn) {
       if (!char) continue;
       const card = getCharacterCard(char.cardId);
 
-      // Verbrennung: 10 damage in every End Phase
+      // Deku Full Cowl: destroyed after Battle Phase
+      if (seat === state.activeSeat && char.timedEffects.some((e) => e.kind === "DEKU_FULL_COWL")) {
+        destroyCharacter(state, seat, z, "Full Cowl (Ende der Battle-Phase)", rng);
+        continue;
+      }
+
+      // Verbrennung: 10 damage in every End Phase (20 if Amaterasu)
       if (char.statuses.includes("Verbrennung")) {
         const burnDmg = char.notes.toLowerCase().includes("amaterasu") ? 20 : 10;
         applyDamageToCharacter(state, seat, z, burnDmg, null, true, rng, true);
@@ -682,7 +1003,7 @@ function enterEndPhase(state: GameState, rng: RngFn) {
       }
       if (!p.characters[z]) continue;
 
-      // Leone passive heal 20 per round (on owner's end phase)
+      // Leone passive heal 20 per round
       if (
         seat === state.activeSeat &&
         card?.name === "Leone" &&
@@ -690,6 +1011,12 @@ function enterEndPhase(state: GameState, rng: RngFn) {
       ) {
         char.currentHp = Math.min(char.maxHp, char.currentHp + 20);
         addLog(state, seat, `Lionelle heilt Leone um 20 HP (${char.currentHp}/${char.maxHp}).`, "info");
+      }
+
+      // Sakura Byakugou no In timed regen (+30 per round for 3 rounds)
+      if (seat === state.activeSeat && char.timedEffects.some((e) => e.kind === "SAKURA_REGEN")) {
+        char.currentHp = Math.min(char.maxHp, char.currentHp + 30);
+        addLog(state, seat, `Byakugou no In heilt Sakura um 30 HP (${char.currentHp}/${char.maxHp}).`, "info");
       }
 
       // Bakugo gets 1 counter in own End Phase (max 2)
@@ -704,7 +1031,7 @@ function enterEndPhase(state: GameState, rng: RngFn) {
         addLog(state, seat, `Naruto erhält 1 Schattendoppelgänger-Zähler (${char.counters}/4).`, "info");
       }
 
-      // Toge loses 1 counter per round (on owner's end phase)
+      // Toge loses 1 counter per round
       if (seat === state.activeSeat && card?.name === "Toge" && char.counters > 0) {
         char.counters -= 1;
       }
@@ -723,7 +1050,6 @@ function enterEndPhase(state: GameState, rng: RngFn) {
       "system"
     );
   } else {
-    // Opponent gets last chance to react before turn passes
     state.prioritySeat = otherSeat(state.activeSeat);
     addLog(
       state,
@@ -759,7 +1085,7 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
   // Direct Attack
   if (link.targetZone === "DIRECT") {
     const defenderSeat = otherSeat(link.seat);
-    if (!canCharacterAttackDirect(state.players[defenderSeat])) {
+    if (!canCharacterAttackDirect(state.players[defenderSeat], state)) {
       addLog(state, "SYSTEM", `Direkter Angriff von ${card.name} ist nicht mehr zulässig!`, "combat");
       return;
     }
@@ -771,9 +1097,67 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
   const targetZone = typeof link.targetZone === "number" ? link.targetZone : 0;
 
   if (!move.isAttack) {
-    // Auto-handle well-known utility moves
     const lower = move.raw.toLowerCase();
     const targetChar = state.players[targetSeat].characters[targetZone];
+
+    // Special utility moves
+    if (card.name === "Noelle" && move.name.includes("Nest")) {
+      const hasValkyrie = char.timedEffects.some((e) => e.kind === "VALKYRIE_DRESS");
+      const shieldVal = hasValkyrie ? 20 : 10;
+      for (const ally of attackerPlayer.characters) {
+        if (ally) {
+          ally.timedEffects.push({
+            kind: "NEST_SHIELD",
+            expiresAfterTurn: state.turnNumber + 1,
+            value: shieldVal,
+          });
+        }
+      }
+      addLog(state, link.seat, `Nest des Wasserdrachen: Alle eigenen Charaktere nehmen −${shieldVal} Schaden im nächsten Zug!`, "action");
+      return;
+    }
+    if (card.name === "Yami" && move.name === "Schwarzes Loch") {
+      char.timedEffects.push({ kind: "BLOCK_FIRST_MAGIC", expiresAfterTurn: state.turnNumber + 1, value: 0 });
+      addLog(state, link.seat, `Schwarzes Loch: Yami blockt den ersten Magieangriff im nächsten Zug!`, "action");
+      return;
+    }
+    if (card.name === "Takemichi" && move.name === "Schlachtruf") {
+      for (const ally of attackerPlayer.characters) {
+        if (ally) ally.timedEffects.push({ kind: "SCHLACHTRUF", expiresAfterTurn: state.turnNumber });
+      }
+      addLog(state, link.seat, `Schlachtruf: Alle Angriffe machen diesen Zug +10 Schaden!`, "action");
+      return;
+    }
+    if (card.name === "Juvia" && move.name === "Water Lock" && targetChar) {
+      const dur = hasActivePerma(state, "ANY", "Meer") ? 3 : 1; // 1 round = +1, 2 rounds = +3
+      const applied = applyStatusToCharacter(state, targetChar, "Gesperrt", {
+        expiresAfterTurn: state.turnNumber + dur,
+        lockedByInstanceId: char.instanceId,
+      });
+      if (applied) {
+        addLog(
+          state,
+          link.seat,
+          `Water Lock sperrt ${getCard(targetChar.cardId).name} für ${dur === 3 ? "2 Runden (Meer)" : "1 Runde"}!`,
+          "combat"
+        );
+      }
+      return;
+    }
+    if (card.name === "Deku" && move.name === "Black Whip" && targetChar) {
+      const applied = applyStatusToCharacter(state, targetChar, "Gesperrt", {
+        expiresAfterTurn: state.turnNumber + 1,
+        lockedByInstanceId: char.instanceId,
+      });
+      if (applied) addLog(state, link.seat, `Black Whip sperrt ${getCard(targetChar.cardId).name} für 1 Runde!`, "combat");
+      return;
+    }
+    if (card.name === "Toge" && move.name === "Sleep" && targetChar) {
+      applyStatusToCharacter(state, targetChar, "Schlaf", { expiresAfterTurn: state.turnNumber + 3 });
+      char.counters += 1;
+      addLog(state, link.seat, `Sleep: ${getCard(targetChar.cardId).name} schläft für 2 Runden!`, "combat");
+      return;
+    }
     if (lower.includes("erhält 1 schild") && targetChar) {
       targetChar.shields += 1;
       addLog(state, link.seat, `${getCard(targetChar.cardId).name} erhält 1 Schild.`, "action");
@@ -785,6 +1169,7 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
         targetChar.statuses = targetChar.statuses.filter(
           (s) => !NEGATIVE_STATUSES.includes(s) || targetChar.incurableStatuses.includes(s)
         );
+        targetChar.poisonTurns = 0;
       }
       addLog(
         state,
@@ -795,7 +1180,10 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     } else {
       for (const st of move.statusEffects) {
         if (targetChar) {
-          applyStatusToCharacter(state, targetChar, st, move.incurable);
+          applyStatusToCharacter(state, targetChar, st, {
+            incurable: move.incurable,
+            expiresAfterTurn: st === "Gesperrt" || st === "Schlaf" ? state.turnNumber + 1 : undefined,
+          });
           addLog(state, link.seat, `${move.name}: ${getCard(targetChar.cardId).name} erhält ${st}.`, "combat");
         }
       }
@@ -818,14 +1206,14 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
       baseDmg = 30 * swords;
     } else if (f.includes("+") && f.includes("zähler")) {
       const m = f.match(/(\d+)\s*\+\s*(\d+)x/);
-      if (m) baseDmg = Number(m[1]) + Number(m[2]) * char.counters;
+      const effectiveCounters = card.name === "Mine" ? getEffectiveMineCounters(state, char) : char.counters;
+      if (m) baseDmg = Number(m[1]) + Number(m[2]) * effectiveCounters;
     } else if (f.includes("zähler")) {
       const m = f.match(/(\d+)x/);
       if (m) baseDmg = Number(m[1]) * char.counters;
     }
   }
 
-  // Special multipliers / bonuses
   if (card.name === "Eustass Kidd") {
     let totalEquips = 0;
     for (const p of state.players) {
@@ -838,21 +1226,18 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
   if (card.name === "Naruto" && move.name === "Naruto-Rendan") {
     baseDmg = 10 + 10 * char.counters;
   }
-  if (card.name === "Carrot" && hasActivePerma(state, "ANY", "Vollmond")) {
-    baseDmg += 20;
-  }
-  if (card.name === "Tsukuyomi" && hasActivePerma(state, "ANY", "Vollmond")) {
-    baseDmg *= 2;
-  }
+  if (card.name === "Carrot" && hasActivePerma(state, "ANY", "Vollmond")) baseDmg += 20;
+  if (card.name === "Tsukuyomi" && hasActivePerma(state, "ANY", "Vollmond")) baseDmg *= 2;
   if (card.name === "Wave" && move.name === "Grand Fall" && char.equips.some((e) => getCard(e.cardId).name === "Mastema")) {
     baseDmg += 20;
   }
   if (card.name === "Kisame" && move.name === "Hieb" && char.equips.some((e) => getCard(e.cardId).name === "Samehada")) {
     baseDmg += 20;
   }
-  if (char.equips.some((e) => getCard(e.cardId).name === "Raid-Suit")) {
-    baseDmg += 20;
-  }
+  if (char.equips.some((e) => getCard(e.cardId).name === "Raid-Suit")) baseDmg += 20;
+  if (char.timedEffects.some((e) => e.kind === "VALKYRIE_DRESS")) baseDmg += 10;
+  if (char.timedEffects.some((e) => e.kind === "DEKU_FULL_COWL")) baseDmg += 20;
+  if (char.timedEffects.some((e) => e.kind === "SCHLACHTRUF")) baseDmg += 10;
 
   // Spuren der Schlacht bonus
   if (hasActivePerma(state, link.seat, "Spuren der Schlacht")) {
@@ -864,8 +1249,20 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     if (myGraveChars >= oppGraveChars + 5) baseDmg += 10;
   }
 
-  // Bonus damage from Dragon Slayer / buffs
   baseDmg += char.bonusDamage;
+
+  const dmgAttr: Attribute = move.raw.toLowerCase().includes("blitzschaden")
+    ? "Blitz"
+    : move.raw.toLowerCase().includes("feuerschaden")
+      ? "Feuer"
+      : move.raw.toLowerCase().includes("eisschaden")
+        ? "Eis"
+        : getEffectiveAttributes(char)[0] ?? card.attribute;
+
+  // Samehada counters reduce magic attack damage by 10 per counter
+  if (MAGIC_ATTRIBUTES.includes(dmgAttr) && char.samehadaCounters > 0) {
+    baseDmg = Math.max(0, baseDmg - 10 * char.samehadaCounters);
+  }
 
   // Verbrennung penalty (-10 dmg on attacks)
   if (char.statuses.includes("Verbrennung")) {
@@ -873,40 +1270,49 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
   }
 
   const unstoppable = move.unstoppable || hasPassiveUnstoppable(state, char);
-  const dmgAttr: Attribute = move.raw.toLowerCase().includes("blitzschaden")
-    ? "Blitz"
-    : move.raw.toLowerCase().includes("feuerschaden")
-      ? "Feuer"
-      : move.raw.toLowerCase().includes("eisschaden")
-        ? "Eis"
-        : card.attribute;
 
-  // Collect targets
-  const targets: { seat: PlayerSeat; zone: number }[] = [];
-  if (move.hitsAllEnemies) {
-    for (let z = 0; z < 4; z++) {
-      if (state.players[targetSeat].characters[z]) targets.push({ seat: targetSeat, zone: z });
+  // Collect targets (supports AOE 1, 2, 3, 4!)
+  const targets: { seat: PlayerSeat; zone: number; isAoeSplash: boolean }[] = [];
+  const pushTarget = (s: PlayerSeat, z: number, isAoeSplash: boolean) => {
+    if (z < 0 || z > 3) return;
+    if (!state.players[s].characters[z]) return;
+    if (!targets.some((t) => t.seat === s && t.zone === z)) {
+      targets.push({ seat: s, zone: z, isAoeSplash });
     }
+  };
+
+  if (move.hitsAllEnemies) {
+    for (let z = 0; z < 4; z++) pushTarget(targetSeat, z, false);
+  } else if (card.name === "Neji Hyuga" && move.name === "Handflächendrehung") {
+    // Flächenschaden 2 von Neji aus + umliegende Items geschützt für 1 Runde
+    pushTarget(link.seat, charZone - 1, true);
+    pushTarget(link.seat, charZone + 1, true);
+    pushTarget(targetSeat, charZone, false);
+    pushTarget(targetSeat, charZone - 1, true);
+    pushTarget(targetSeat, charZone + 1, true);
+    char.timedEffects.push({ kind: "PROTECT_ITEMS", expiresAfterTurn: state.turnNumber + 1 });
+    addLog(state, link.seat, `Handflächendrehung: Eigene Items sind für 1 Runde vor Zerstörung geschützt!`, "action");
   } else {
-    targets.push({ seat: targetSeat, zone: targetZone });
+    pushTarget(targetSeat, targetZone, false);
     if (move.aoeLevel >= 1) {
-      if (targetZone - 1 >= 0 && state.players[targetSeat].characters[targetZone - 1]) {
-        targets.push({ seat: targetSeat, zone: targetZone - 1 });
-      }
-      if (targetZone + 1 < 4 && state.players[targetSeat].characters[targetZone + 1]) {
-        targets.push({ seat: targetSeat, zone: targetZone + 1 });
+      pushTarget(targetSeat, targetZone - 1, true);
+      pushTarget(targetSeat, targetZone + 1, true);
+    }
+    if (move.aoeLevel >= 2 && move.aoeLevel < 4) {
+      // Surrounding also includes opposite zone on the other side
+      pushTarget(otherSeat(targetSeat), targetZone, true);
+    }
+    if (move.aoeLevel === 3) {
+      // Destroy items behind target & adjacent zones
+      for (const iz of [targetZone - 1, targetZone, targetZone + 1]) {
+        if (iz >= 0 && iz <= 2 && state.players[targetSeat].items[iz]) {
+          destroyItemZone(state, targetSeat, iz, "Flächenschaden 3");
+        }
       }
     }
     if (move.aoeLevel >= 4) {
       for (const s of [0, 1] as PlayerSeat[]) {
-        for (let z = 0; z < 4; z++) {
-          if (
-            state.players[s].characters[z] &&
-            !targets.some((t) => t.seat === s && t.zone === z)
-          ) {
-            targets.push({ seat: s, zone: z });
-          }
-        }
+        for (let z = 0; z < 4; z++) pushTarget(s, z, true);
         for (let iz = 0; iz < 3; iz++) {
           if (state.players[s].items[iz]) destroyItemZone(state, s, iz, "Flächenschaden 4");
         }
@@ -914,24 +1320,31 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     }
   }
 
-  // Schwachpunktvisier (+20 against enemy with negative status)
   const hasWeakSpot = char.equips.some((e) => getCard(e.cardId).name === "Schwachpunktvisier");
+  const hasSamehada = char.equips.some((e) => getCard(e.cardId).name === "Samehada");
 
   for (const t of targets) {
     const tChar = state.players[t.seat].characters[t.zone];
     if (!tChar) continue;
+
+    // Shoto Eiswand protects from Flächenschaden 1 splash
+    if (t.isAoeSplash && move.aoeLevel === 1 && tChar.timedEffects.some((e) => e.kind === "PROTECT_AOE1")) {
+      addLog(state, t.seat, `Eiswand schützt ${getCard(tChar.cardId).name} vor Flächenschaden 1!`, "combat");
+      continue;
+    }
+
     const extraDmg =
       hasWeakSpot && tChar.statuses.some((s) => NEGATIVE_STATUSES.includes(s)) ? 20 : 0;
 
-    // Akame Murasame instant destroy
     if (card.name === "Akame" && move.name === "Murasame") {
       destroyCharacter(state, t.seat, t.zone, "Murasame", rng);
       continue;
     }
 
+    let dealtAny = false;
     for (let hit = 0; hit < move.multiHit; hit++) {
       if (!state.players[t.seat].characters[t.zone]) break;
-      applyDamageToCharacter(
+      const dmg = applyDamageToCharacter(
         state,
         t.seat,
         t.zone,
@@ -940,25 +1353,83 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
         unstoppable,
         rng
       );
+      if (dmg > 0) dealtAny = true;
     }
 
-    // Apply move status effects if target still alive
-    if (state.players[t.seat].characters[t.zone]) {
+    const survivor = state.players[t.seat].characters[t.zone];
+    if (survivor) {
+      // Samehada counter (max 2)
+      if (hasSamehada && dealtAny && survivor.samehadaCounters < 2) {
+        survivor.samehadaCounters += 1;
+        addLog(
+          state,
+          t.seat,
+          `Samehada legt 1 Zähler auf ${getCard(survivor.cardId).name} (${survivor.samehadaCounters}/2 → −${survivor.samehadaCounters * 10} Magie-DMG).`,
+          "combat"
+        );
+      }
+
+      // Asta Black Slash: blocks magic attacks for 1 round
+      if (card.name === "Asta" && move.name === "Black Slash") {
+        survivor.magicAttacksBlockedUntilTurn = state.turnNumber + 1;
+        addLog(
+          state,
+          t.seat,
+          `Black Slash sperrt Magieangriffe von ${getCard(survivor.cardId).name} für 1 Runde!`,
+          "combat"
+        );
+      }
+
+      // Neji 32-Orakel: on 2nd hit permanently blocks magic attacks
+      if (card.name === "Neji Hyuga" && move.name.includes("32-Orakel") && dealtAny) {
+        survivor.orakelHits += 1;
+        if (survivor.orakelHits >= 2) {
+          survivor.magicAttacksBlockedUntilTurn = 99999;
+          addLog(
+            state,
+            t.seat,
+            `32-Orakel Handflächen (2. Treffer): ${getCard(survivor.cardId).name} kann keine Magieangriffe mehr einsetzen!`,
+            "combat"
+          );
+        }
+      }
+
+      // Apply move status effects with timed durations where applicable
       for (const st of move.statusEffects) {
-        applyStatusToCharacter(state, state.players[t.seat].characters[t.zone]!, st, move.incurable);
+        const expTurn =
+          card.name === "Lysop" && move.name === "Tabascostern"
+            ? state.turnNumber + 1
+            : st === "Gesperrt" || st === "Schlaf"
+              ? state.turnNumber + 1
+              : undefined;
+        applyStatusToCharacter(state, survivor, st, {
+          incurable: move.incurable,
+          expiresAfterTurn: expTurn,
+        });
       }
     }
   }
 
-  // Self recoil (Rock Lee Omote Renge 10, Lysop Reject Dial 35)
+  // Post-move self effects
+  if (card.name === "Shoto" && move.name.includes("Eiswand") && attackerPlayer.characters[charZone]) {
+    char.timedEffects.push({ kind: "PROTECT_AOE1", expiresAfterTurn: state.turnNumber + 1 });
+  }
+  if (card.name === "Rock Lee" && move.name === "Ura Renge" && attackerPlayer.characters[charZone]) {
+    char.timedEffects.push({ kind: "NO_ATTACK", expiresAfterTurn: state.turnNumber + 1 });
+    addLog(state, link.seat, `Ura Renge: Rock Lee kann für 1 Runde nicht angreifen.`, "info");
+  }
+  if (card.name === "Lucy" && move.name === "Urano Metoria") {
+    attackerPlayer.keysLockedUntilTurn = state.turnNumber + 1;
+    char.abilityDisabled = true;
+    char.abilityDisabledUntilTurn = state.turnNumber + 1;
+    addLog(state, link.seat, `Urano Metoria: Schlüssel & Stellargeistkönig für 1 Runde gesperrt.`, "info");
+  }
   if (card.name === "Rock Lee" && move.name === "Omote Renge" && attackerPlayer.characters[charZone]) {
     applyDamageToCharacter(state, link.seat, charZone, 10, null, true, rng, true);
   }
   if (card.name === "Lysop" && move.name === "Reject Dial" && attackerPlayer.characters[charZone]) {
     applyDamageToCharacter(state, link.seat, charZone, 35, null, true, rng, true);
   }
-
-  // Yami Dimensionsschnitt destroys item behind attacked character (item zones 0..2)
   if (card.name === "Yami" && move.name === "Dimensionsschnitt") {
     const itemIdx = Math.min(2, targetZone);
     if (state.players[targetSeat].items[itemIdx]) {
@@ -974,37 +1445,63 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
   const opp = otherSeat(seat);
   const name = itemDef.name;
 
-  // Execute automatic effects for well-defined cards; all others still log their full effect for Hybrid Sandbox!
   if (name === "Das Herz der Karten") {
     drawFromDeck(state, seat, "M");
     drawFromDeck(state, seat, "M");
-    addLog(state, seat, `Das Herz der Karten: 2 Karten vom M-Deck gezogen.`, "action");
+    state.players[seat].cannotDrawMainThisTurn = true;
+    addLog(
+      state,
+      seat,
+      `Das Herz der Karten: 2 Karten vom M-Deck gezogen (keine weiteren M-Ziehungen diesen Zug).`,
+      "action"
+    );
   } else if (name === "Kansou") {
     drawFromDeck(state, seat, "A");
     addLog(state, seat, `Kansou: 1 Karte vom A-Deck gezogen.`, "action");
   } else if (name === "Mahapadma") {
     for (let z = 0; z < 4; z++) {
       const c = state.players[opp].characters[z];
-      if (c) applyStatusToCharacter(state, c, "Vereisung");
+      if (c) applyStatusToCharacter(state, c, "Vereisung", { expiresAfterTurn: state.turnNumber });
     }
-    addLog(state, seat, `Mahapadma vereist gegnerische Charaktere!`, "action");
+    addLog(state, seat, `Mahapadma vereist gegnerische Charaktere für 1 Zug!`, "action");
   } else if (name === "Death Note" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     destroyCharacter(state, link.targetSeat, link.targetZone, "Death Note", rng);
+    state.players[seat].cannotSummonThisTurn = true;
+    addLog(state, seat, `Death Note: Du darfst diesen Zug keine weiteren Charaktere ausspielen.`, "info");
   } else if (name === "Lullaby" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     const c = state.players[link.targetSeat].characters[link.targetZone];
-    if (c) applyStatusToCharacter(state, c, "Schlaf");
+    if (c) applyStatusToCharacter(state, c, "Schlaf", { expiresAfterTurn: state.turnNumber + 1 });
   } else if (name === "Amaterasu" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     const c = state.players[link.targetSeat].characters[link.targetZone];
     if (c) {
-      applyStatusToCharacter(state, c, "Verbrennung", true);
+      applyStatusToCharacter(state, c, "Verbrennung", { incurable: true });
       c.notes = c.notes ? `${c.notes}, Amaterasu` : "Amaterasu";
     }
   } else if (name === "Cross Tail" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     const c = state.players[link.targetSeat].characters[link.targetZone];
     if (c) {
-      applyStatusToCharacter(state, c, "Gesperrt");
+      applyStatusToCharacter(state, c, "Gesperrt", { expiresAfterTurn: state.turnNumber });
       applyDamageToCharacter(state, link.targetSeat, link.targetZone, 10, null, false, rng, true);
     }
+  } else if (name === "Der Stratege" && link.targetSeat === seat && typeof link.targetZone === "number") {
+    state.players[seat].strategistCharZone = link.targetZone;
+    const ch = state.players[seat].characters[link.targetZone];
+    addLog(
+      state,
+      seat,
+      `Der Stratege: ${ch ? getCard(ch.cardId).name : `Zone ${link.targetZone + 1}`} darf 2 Moves nutzen, alle anderen 0!`,
+      "action"
+    );
+  } else if (name === "Fehltritt" && typeof link.targetZone === "number") {
+    if (!state.players[opp].trappedCharZones.includes(link.targetZone)) {
+      state.players[opp].trappedCharZones.push(link.targetZone);
+    }
+    addLog(
+      state,
+      seat,
+      `Fehltritt markiert gegnerische Zone ${link.targetZone + 1} (nächster Charakter dort wird für 1 Runde gesperrt)!`,
+      "action"
+    );
   } else if (name === "Sakatoki" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     destroyItemZone(state, link.targetSeat, link.targetZone, "Sakatoki");
   } else if (name === "Dr Blythe" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
@@ -1040,6 +1537,7 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
       if (state.players[opp].characters[z]) destroyCharacter(state, opp, z, "Fairy Law", rng);
     }
     reduceLp(state, seat, 2, "Fairy Law Kosten");
+    state.players[seat].cannotAttackThisTurn = true;
   } else if (name === "Gesetz des Stärkeren") {
     for (const s of [0, 1] as PlayerSeat[]) {
       for (let z = 0; z < 4; z++) {
@@ -1049,13 +1547,12 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
         }
       }
     }
+    state.players[seat].cannotUseMovesThisTurn = true;
   } else if (name === "Fanservice") {
     for (const s of [0, 1] as PlayerSeat[]) {
       for (const c of state.players[s].characters) {
         if (!c || c.equips.length === 0) continue;
-        for (const eq of c.equips) {
-          state.players[eq.owner].equipDeck.push(eq);
-        }
+        for (const eq of c.equips) state.players[eq.owner].equipDeck.push(eq);
         c.equips = [];
       }
     }
@@ -1069,18 +1566,47 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
   } else if (name === "Eraserhead" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     const c = state.players[link.targetSeat].characters[link.targetZone];
     if (c) {
+      const hasMha = hasAnimeCharacter(state.players[seat], "My Hero Academia");
       c.abilityDisabled = true;
+      c.abilityDisabledUntilTurn = state.turnNumber + (hasMha ? 1 : 0);
       for (const cl of state.chain) {
         if (cl.sourceKind === "ability" && cl.instanceId === c.instanceId) cl.negated = true;
       }
-      addLog(state, seat, `Eraserhead deaktiviert die Fähigkeit von ${getCard(c.cardId).name}!`, "action");
+      addLog(
+        state,
+        seat,
+        `Eraserhead deaktiviert die Fähigkeit von ${getCard(c.cardId).name} für ${hasMha ? "1 Runde (MHA)" : "1 Zug"}!`,
+        "action"
+      );
     }
   } else if (name === "Wall Nirvana" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     const c = state.players[link.targetSeat].characters[link.targetZone];
-    if (c) applyStatusToCharacter(state, c, "Unbesiegbar");
+    if (c) applyStatusToCharacter(state, c, "Unbesiegbar", { expiresAfterTurn: state.turnNumber + 1 });
   } else if (name === "Mirai Nikki") {
     state.players[opp].handRevealedToOpponent = true;
     addLog(state, seat, `Mirai Nikki: Gegnerische Hand ist jetzt sichtbar!`, "action");
+  } else if (name === "Schlüssel: Aquarius") {
+    for (const s of [0, 1] as PlayerSeat[]) {
+      for (let z = 0; z < 4; z++) {
+        const c = state.players[s].characters[z];
+        if (!c) continue;
+        const attrs = getEffectiveAttributes(c);
+        if (attrs.includes("Wasser")) {
+          if (!(getCard(c.cardId).name === "Lucy" && getEffectiveAnime(c) === "Fairy Tail")) {
+            bounceCharacter(state, s, z);
+          }
+        } else {
+          applyDamageToCharacter(state, s, z, 40, "Wasser", false, rng, true);
+        }
+      }
+      for (let iz = 0; iz < 3; iz++) {
+        const it = state.players[s].items[iz];
+        if (it && getCard(it.cardId).name !== "Meer" && it.instanceId !== link.instanceId) {
+          destroyItemZone(state, s, iz, "Schlüssel: Aquarius");
+        }
+      }
+    }
+    state.pendingPhaseAdvance = "END";
   } else if (name === "Schlüssel: Leo" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     applyDamageToCharacter(state, link.targetSeat, link.targetZone, 50, "Licht", false, rng, true);
   } else if (name === "Schlüssel: Taurus" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
@@ -1091,7 +1617,7 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
     }
   } else if (name === "Schlüssel: Aries" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     const c = state.players[link.targetSeat].characters[link.targetZone];
-    if (c) applyStatusToCharacter(state, c, "Gesperrt");
+    if (c) applyStatusToCharacter(state, c, "Gesperrt", { expiresAfterTurn: state.turnNumber + 1 });
   } else if (name === "Schlüssel: Cancer") {
     for (const c of state.players[opp].characters) {
       if (!c) continue;
@@ -1103,7 +1629,6 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
     addLog(state, seat, `Effekt von "${name}": ${itemDef.effect}`, "action");
   }
 
-  // Normal and Quick items go to graveyard after resolving; Perma stays in Item Zone!
   if ((itemDef.itemType === "Normal" || itemDef.itemType === "Quick") && link.itemZone !== undefined) {
     const zoneItem = state.players[seat].items[link.itemZone];
     if (zoneItem && zoneItem.instanceId === link.instanceId) {
@@ -1121,10 +1646,9 @@ function resolveChain(state: GameState, rng: RngFn) {
   if (state.chain.length === 0) return;
   addLog(state, "SYSTEM", `⛓️ Kette wird rückwärts aufgelöst (${state.chain.length} Glied(er))...`, "chain");
 
-  // Resolve LIFO (reverse order)
   while (state.chain.length > 0) {
     const link = state.chain.pop()!;
-    if (state.phase === "GAME_OVER") break;
+    if (state.winner !== null) break;
 
     if (link.negated || link.destroyed) {
       addLog(
@@ -1141,19 +1665,40 @@ function resolveChain(state: GameState, rng: RngFn) {
     } else if (link.sourceKind === "item") {
       resolveItemLink(state, link, rng);
     } else if (link.sourceKind === "ability") {
-      // Check Gray Iced Shell, Sanji 5 Sterne Koch, Charmy Festmahl, etc.
       const char = link.charZone !== undefined ? state.players[link.seat].characters[link.charZone] : null;
       const card = char ? getCharacterCard(char.cardId) : null;
       if (char && card?.name === "Gray" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
         destroyCharacter(state, link.seat, link.charZone!, "Iced Shell Kosten", rng, true);
         const target = state.players[link.targetSeat].characters[link.targetZone];
-        if (target) applyStatusToCharacter(state, target, "Vereisung", true, true);
+        if (target) applyStatusToCharacter(state, target, "Vereisung", { incurable: true, bypassImmunity: true });
+      } else if (char && card?.name === "Noelle") {
+        char.timedEffects.push({ kind: "VALKYRIE_DRESS", expiresAfterTurn: state.turnNumber + 3 });
+        addLog(state, link.seat, `Valkyrie Dress aktiv für 2 Runden (+10 DMG, Nest hält +10 DMG mehr auf)!`, "action");
+      } else if (char && card?.name === "Sakura") {
+        char.timedEffects.push({ kind: "SAKURA_REGEN", expiresAfterTurn: state.turnNumber + 5 });
+        addLog(state, link.seat, `Byakugou no In aktiv: Sakura heilt 3 Runden lang 30 HP pro Runde!`, "action");
+      } else if (char && card?.name === "Deku") {
+        char.timedEffects.push({ kind: "DEKU_FULL_COWL", expiresAfterTurn: state.turnNumber });
+        addLog(state, link.seat, `Full Cowl aktiv: +20 DMG, Deku wird nach der Battle-Phase zerstört!`, "action");
+      } else if (char && card?.name === "Yuno") {
+        char.timedEffects.push({ kind: "BLOCK_FIRST_MAGIC", expiresAfterTurn: state.turnNumber, value: 1 });
+        addLog(state, link.seat, `Spirit Dive: Yuno nimmt vom ersten Angriff diesen Zug keinen Schaden!`, "action");
+      } else if (char && card?.name === "Yami") {
+        const z = link.charZone!;
+        for (const idx of [z - 1, z, z + 1]) {
+          const ally = idx >= 0 && idx < 4 ? state.players[link.seat].characters[idx] : null;
+          if (ally) ally.timedEffects.push({ kind: "BLOCK_FIRST_MAGIC", expiresAfterTurn: state.turnNumber + 1, value: 0 });
+        }
+        addLog(state, link.seat, `Schwarzer Mond: Yami und Nachbarn geschützt gegen Magie für 1 Runde!`, "action");
+      } else if (char && card?.name === "Franky" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
+        if (char.counters > 0) {
+          char.counters -= 1;
+          bounceCharacter(state, link.targetSeat, link.targetZone);
+        }
       } else if (char && card?.name === "Sanji") {
         for (let z = 0; z < 4; z++) {
           const ally = state.players[link.seat].characters[z];
-          if (ally && z !== link.charZone) {
-            ally.currentHp = Math.min(ally.maxHp, ally.currentHp + 30);
-          }
+          if (ally && z !== link.charZone) ally.currentHp = Math.min(ally.maxHp, ally.currentHp + 30);
         }
         addLog(state, link.seat, `5 Sterne Koch heilt alle anderen eigenen Charaktere um 30 HP!`, "action");
       } else if (char && card?.name === "Charmy") {
@@ -1166,13 +1711,12 @@ function resolveChain(state: GameState, rng: RngFn) {
         }
         addLog(state, link.seat, `Festmahl entfernt alle heilbaren Statuseffekte bei deinen Charakteren!`, "action");
       } else if (char && card?.name === "Red Riot") {
-        applyStatusToCharacter(state, char, "Unbesiegbar");
+        applyStatusToCharacter(state, char, "Unbesiegbar", { expiresAfterTurn: state.turnNumber + 1 });
         addLog(state, link.seat, `Unbreakable: Red Riot ist für 1 Runde unbesiegbar!`, "action");
       } else if (char && card?.name === "Sekke") {
-        applyStatusToCharacter(state, char, "Unangreifbar");
+        applyStatusToCharacter(state, char, "Unangreifbar", { expiresAfterTurn: state.turnNumber + 1 });
         addLog(state, link.seat, `Hooha!: Sekke ist für 1 Runde unangreifbar!`, "action");
       } else if (char && card?.name === "Kakashi") {
-        // Negate the move below on the chain!
         const moveLink = [...state.chain].reverse().find((l) => l.sourceKind === "move");
         if (moveLink) {
           moveLink.negated = true;
@@ -1187,12 +1731,13 @@ function resolveChain(state: GameState, rng: RngFn) {
   state.consecutivePasses = 0;
   if (state.winner !== null) return;
 
-  // After chain finishes, return priority to active player or finish pending phase transition
-  if (state.phase === "DRAW" && state.pendingPhaseAdvance === "MAIN") {
+  if (state.pendingPhaseAdvance === "END") {
+    enterEndPhase(state, rng);
+  } else if (state.phase === "DRAW" && state.pendingPhaseAdvance === "MAIN") {
     enterMainPhase(state);
   } else if (state.phase === "END") {
     state.activeSeat = otherSeat(state.activeSeat);
-    enterDrawPhase(state);
+    enterDrawPhase(state, rng);
   } else {
     state.prioritySeat = state.activeSeat;
   }
@@ -1237,14 +1782,13 @@ export function applyAction(
       if (state.phase !== "SETUP_MULLIGAN") return { ok: false, error: "Nicht in der Mulligan-Phase." };
       if (player.mulliganDone) return { ok: false, error: "Du hast deine Starthand bereits entschieden." };
       if (!action.keep) {
-        // Return M and A cards to their decks, shuffle, draw 4 M-deck cards (per Ruleset!)
         player.mainDeck.push(...player.handM);
         player.equipDeck.push(...player.handA);
         player.handM = [];
         player.handA = [];
         player.mainDeck = shuffle(player.mainDeck, rng);
         player.equipDeck = shuffle(player.equipDeck, rng);
-        for (let i = 0; i < 4; i++) drawFromDeck(state, seat, "M", true);
+        for (let i = 0; i < 4; i++) drawFromDeck(state, seat, "M", true, true);
         addLog(state, seat, `${player.name} macht einen Mulligan (4 neue M-Deck-Karten).`, "action");
       } else {
         addLog(state, seat, `${player.name} behält seine Starthand.`, "action");
@@ -1301,7 +1845,7 @@ export function applyAction(
       addLog(state, seat, `${player.name} wählt die Attribute: ${a1} & ${a2}.`, "action");
 
       if (state.players[0].chosenAttributes.length === 2 && state.players[1].chosenAttributes.length === 2) {
-        enterDrawPhase(state);
+        enterDrawPhase(state, rng);
       } else {
         state.attributePickerSeat = oppSeat;
       }
@@ -1322,7 +1866,6 @@ export function applyAction(
         return { ok: true };
       }
 
-      // Passing on empty chain in reaction windows
       if (state.phase === "DRAW" && seat === otherSeat(state.activeSeat)) {
         enterMainPhase(state);
         return { ok: true };
@@ -1337,7 +1880,7 @@ export function applyAction(
       }
       if (state.phase === "END" && seat === otherSeat(state.activeSeat)) {
         state.activeSeat = otherSeat(state.activeSeat);
-        enterDrawPhase(state);
+        enterDrawPhase(state, rng);
         return { ok: true };
       }
       return { ok: false, error: "Kein offenes Reaktionsfenster zum Passen." };
@@ -1366,6 +1909,9 @@ export function applyAction(
         return { ok: false, error: "Charaktere können nur in deiner eigenen Main-Phase (ohne offene Kette) ausgespielt werden." };
       }
       if (state.chain.length > 0) return { ok: false, error: "Nicht während einer laufenden Reaktionskette möglich." };
+      if (player.cannotSummonThisTurn) {
+        return { ok: false, error: "Du darfst in diesem Zug keine weiteren Charaktere ausspielen (Death Note)." };
+      }
       if (action.zoneIndex < 0 || action.zoneIndex > 3 || player.characters[action.zoneIndex] !== null) {
         return { ok: false, error: "Charakterzone ist bereits belegt." };
       }
@@ -1382,6 +1928,27 @@ export function applyAction(
 
       const charAttrs = [charCard.attribute, ...charCard.secondaryAttributes];
 
+      // Bunte Truppe: only 1 character of each attribute allowed
+      if (hasActivePerma(state, "ANY", "Bunte Truppe")) {
+        const conflict = player.characters.some(
+          (c) => c !== null && getEffectiveAttributes(c).some((a) => charAttrs.includes(a))
+        );
+        if (conflict) {
+          return { ok: false, error: "Bunte Truppe aktiv: Du darfst nur 1 Charakter jedes Attributs besitzen." };
+        }
+      }
+
+      // Gildenkrieg: only characters of 1 attribute allowed
+      if (hasActivePerma(state, "ANY", "Gildenkrieg")) {
+        const existingChar = player.characters.find((c) => c !== null);
+        if (existingChar) {
+          const existingAttrs = getEffectiveAttributes(existingChar);
+          if (!existingAttrs.some((a) => charAttrs.includes(a))) {
+            return { ok: false, error: `Gildenkrieg aktiv: Du darfst nur Charaktere eines Attributs (${existingAttrs.join("/")}) besitzen.` };
+          }
+        }
+      }
+
       if (action.useFreeSummon) {
         if (player.freeSummonUsed) return { ok: false, error: "Gratisbeschwörung wurde diesen Zug schon genutzt." };
         const matchesChosen = charAttrs.some((a) => player.chosenAttributes.includes(a));
@@ -1393,7 +1960,6 @@ export function applyAction(
         }
         player.freeSummonUsed = true;
       } else {
-        // Paid summon: hpAllowanceRemaining + hpPayments from own characters == charCard.hp
         const payments = action.hpPayments ?? [];
         let paidFromChars = 0;
         for (const p of payments) {
@@ -1402,7 +1968,6 @@ export function applyAction(
           if (p.amount <= 0 || p.amount > donor.currentHp) {
             return { ok: false, error: `Ungültige HP-Zahlung von ${getCard(donor.cardId).name}.` };
           }
-          // Mine Pumpkin rule: owner cannot lower Mine's HP except to 0
           if (getCard(donor.cardId).name === "Mine" && donor.currentHp - p.amount > 0) {
             return { ok: false, error: "Mines HP können vom Besitzer nur auf 0 verringert werden." };
           }
@@ -1416,13 +1981,12 @@ export function applyAction(
           };
         }
 
-        // Apply HP costs (does NOT count as damage!)
         player.hpAllowanceRemaining -= neededFromAllowance;
         for (const p of payments) {
           const donor = player.characters[p.zoneIndex]!;
           donor.currentHp -= p.amount;
+          donor.interactedThisTurn = true;
           if (donor.currentHp <= 0) {
-            // Goes to graveyard (non-damage leave: equip goes to graveyard)
             player.characters[p.zoneIndex] = null;
             state.players[donor.owner].graveyard.push({
               instanceId: donor.instanceId,
@@ -1430,48 +1994,39 @@ export function applyAction(
               owner: donor.owner,
             });
             for (const eq of donor.equips) state.players[eq.owner].graveyard.push(eq);
+            releaseLinkedLocks(state, donor.instanceId);
             addLog(state, seat, `${getCard(donor.cardId).name} wurde als Beschwörungs-HP geopfert.`, "action");
           }
         }
       }
 
-      // Place on field
       player.handM.splice(handIdx, 1);
       player.playedCardNamesThisTurn.push(charCard.name);
+      player.interactedAnyThisTurn = true;
 
-      const startCounters =
-        charCard.name === "Naruto" ? 1 : charCard.name === "Franky" ? 3 : 0;
+      const summoned = createBoardCharacter(inst, state.turnNumber);
+      player.characters[action.zoneIndex] = summoned;
 
-      player.characters[action.zoneIndex] = {
-        instanceId: inst.instanceId,
-        cardId: inst.cardId,
-        owner: inst.owner,
-        currentHp: charCard.hp,
-        maxHp: charCard.hp,
-        shields: 0,
-        counters: startCounters,
-        poisonTurns: 0,
-        statuses: [],
-        incurableStatuses: [],
-        abilityUsed: false,
-        abilityDisabled: false,
-        movedThisTurn: false,
-        interactedThisTurn: true,
-        summonedTurn: state.turnNumber,
-        equips: [],
-        extraAttributes: [],
-        overrideAnime: null,
-        bonusDamage: 0,
-        notes: "",
-      };
+      // Fehltritt trap check!
+      const trapIdx = player.trappedCharZones.indexOf(action.zoneIndex);
+      if (trapIdx !== -1) {
+        player.trappedCharZones.splice(trapIdx, 1);
+        applyStatusToCharacter(state, summoned, "Gesperrt", { expiresAfterTurn: state.turnNumber + 1 });
+        addLog(
+          state,
+          seat,
+          `⚠️ Fehltritt ausgelöst! ${charCard.name} in Zone ${action.zoneIndex + 1} wird für 1 Runde gesperrt!`,
+          "combat"
+        );
+      }
 
-      // Zorro Schwertmeister: auto-equip 1 Zorros Schwert from A-Deck if available!
+      // Zorro Schwertmeister
       if (charCard.name === "Zorro") {
         const swordIdx = player.equipDeck.findIndex((c) => getCard(c.cardId).name === "Zorros Schwert");
         if (swordIdx !== -1) {
           const [sword] = player.equipDeck.splice(swordIdx, 1);
           player.equipDeck = shuffle(player.equipDeck, rng);
-          player.characters[action.zoneIndex]!.equips.push(sword);
+          summoned.equips.push(sword);
           addLog(state, seat, `Schwertmeister: Zorros Schwert automatisch aus dem A-Deck ausgerüstet!`, "action");
         }
       }
@@ -1483,7 +2038,6 @@ export function applyAction(
         "action"
       );
 
-      // Give opponent reaction window
       state.prioritySeat = oppSeat;
       state.consecutivePasses = 0;
       return { ok: true };
@@ -1498,8 +2052,6 @@ export function applyAction(
       if (!itemDef) return { ok: false, error: "Karte ist kein Item." };
 
       const isQuick = isItemQuickNow(player, inst.cardId);
-
-      // Check timing rules!
       if (state.prioritySeat !== seat) {
         return { ok: false, error: "Du hast aktuell keine Priority zum Ausspielen." };
       }
@@ -1517,39 +2069,79 @@ export function applyAction(
         }
       }
 
+      // Specific activation preconditions
+      if (itemDef.name === "Mahapadma" && state.phase !== "DRAW") {
+        return { ok: false, error: "Mahapadma kann nur in der Draw-Phase aktiviert werden." };
+      }
+      if (itemDef.name === "Death Note") {
+        const myChars = player.characters.filter(Boolean).length;
+        const oppChars = opponent.characters.filter(Boolean).length;
+        if (myChars > oppChars) {
+          return { ok: false, error: "Death Note kann nicht aktiviert werden, wenn du mehr Charaktere besitzt als der Gegner." };
+        }
+      }
+      if (itemDef.name === "Cross Tail") {
+        const myChars = player.characters.filter(Boolean).length;
+        const oppChars = opponent.characters.filter(Boolean).length;
+        if (!(oppChars > 1 || myChars === 0)) {
+          return { ok: false, error: "Cross Tail erfordert: Gegner hat > 1 Charakter oder du hast keinen Charakter." };
+        }
+      }
+      if (itemDef.name === "Fairy Law") {
+        const myChars = player.characters.filter((c): c is BoardCharacter => c !== null);
+        if (myChars.length === 0 || !myChars.every((c) => getEffectiveAnime(c) === "Fairy Tail")) {
+          return { ok: false, error: "Fairy Law erfordert, dass du nur Fairy-Tail-Charaktere kontrollierst." };
+        }
+      }
+      if (itemDef.name.startsWith("Schlüssel:")) {
+        if (player.keysLockedUntilTurn !== null && state.turnNumber <= player.keysLockedUntilTurn) {
+          return { ok: false, error: "Schlüssel-Karten sind aktuell gesperrt!" };
+        }
+        if (player.keysPlayedThisRound >= 3) {
+          return { ok: false, error: "Du kannst maximal 3 Schlüssel-Karten pro Runde ausspielen." };
+        }
+        const hasLucy = player.characters.some(
+          (c) => c !== null && getCard(c.cardId).name === "Lucy" && getEffectiveAnime(c) === "Fairy Tail"
+        );
+        if (!hasLucy) {
+          return { ok: false, error: "Schlüssel-Karten erfordern eine Fairy-Tail-Lucy auf deinem Feld." };
+        }
+        if (itemDef.name === "Schlüssel: Aquarius" && player.interactedAnyThisTurn) {
+          return { ok: false, error: "Schlüssel: Aquarius erfordert 'Ungenutzt ALLES' (noch keine Aktion diesen Zug)." };
+        }
+      }
+
       if (itemDef.itemType === "Equip") {
         if (action.equipTargetZone === undefined || !player.characters[action.equipTargetZone]) {
           return { ok: false, error: "Wähle einen eigenen Charakter als Equip-Ziel." };
         }
         const targetChar = player.characters[action.equipTargetZone]!;
-        const targetCharDef = getCharacterCard(targetChar.cardId)!;
-        const maxEquips =
-          targetCharDef.name === "Mei Hatsume"
-            ? 2
-            : itemDef.name === "Zorros Schwert" && targetCharDef.name === "Zorro"
-              ? 3
-              : 1;
-        if (targetChar.equips.length >= maxEquips) {
-          return { ok: false, error: `${targetCharDef.name} kann kein weiteres Equip-Item tragen.` };
-        }
+        const eqCheck = validateEquipTarget(state, itemDef, targetChar);
+        if (!eqCheck.ok) return eqCheck;
 
         handArr.splice(idx, 1);
         if (seat === state.activeSeat) player.playedCardNamesThisTurn.push(itemDef.name);
+        player.interactedAnyThisTurn = true;
         targetChar.equips.push(inst);
         targetChar.interactedThisTurn = true;
 
-        // Auto-apply extra attribute equips
         if (itemDef.name === "Blitzflammendrachenmodus" && !targetChar.extraAttributes.includes("Blitz")) {
           targetChar.extraAttributes.push("Blitz");
         }
         if (itemDef.name === "Schatteneisendrachenmodus" && !targetChar.extraAttributes.includes("Dunkel")) {
           targetChar.extraAttributes.push("Dunkel");
         }
+        if (itemDef.name === "Mastema") {
+          targetChar.timedEffects.push({
+            kind: "MASTEMA_DOOM",
+            expiresAfterTurn: state.turnNumber + 3, // 2 rounds = 4 turns
+          });
+        }
 
         addLog(
           state,
           seat,
-          `${player.name} rüstet ${targetCharDef.name} mit "${itemDef.name}" aus.`,
+          `${player.name} rüstet ${getCard(targetChar.cardId).name} mit "${itemDef.name}" aus.`,
           "action"
         );
         state.prioritySeat = oppSeat;
@@ -1557,17 +2149,16 @@ export function applyAction(
         return { ok: true };
       }
 
-      // Normal, Quick, Perma require an Item Zone (0..2)
       let zone = action.itemZone;
-      if (zone === undefined) {
-        zone = player.items.findIndex((z) => z === null);
-      }
+      if (zone === undefined) zone = player.items.findIndex((z) => z === null);
       if (zone < 0 || zone > 2 || player.items[zone] !== null) {
         return { ok: false, error: "Keine freie Item-Zone verfügbar (max. 3)." };
       }
 
       handArr.splice(idx, 1);
       if (seat === state.activeSeat) player.playedCardNamesThisTurn.push(itemDef.name);
+      if (itemDef.name.startsWith("Schlüssel:")) player.keysPlayedThisRound += 1;
+      player.interactedAnyThisTurn = true;
 
       player.items[zone] = {
         instanceId: inst.instanceId,
@@ -1578,7 +2169,6 @@ export function applyAction(
         interactedThisTurn: true,
       };
 
-      // Push onto Chain (LIFO)
       state.chain.push({
         id: nextId(state, "chain"),
         seat,
@@ -1624,8 +2214,23 @@ export function applyAction(
       }
 
       const card = getCharacterCard(char.cardId)!;
+
+      // Benötigt / Ungenutzt checks for abilities
+      if (card.name === "Yuno" && !char.equips.some((e) => getCard(e.cardId).name === "Bell")) {
+        return { ok: false, error: "Spirit Dive benötigt ausgerüstete 'Bell'." };
+      }
+      if (card.name === "Franky") {
+        if (char.interactedThisTurn) {
+          return { ok: false, error: "Coup de Vent erfordert 'Ungenutzt' (mit Franky diesen Zug noch nicht interagiert)." };
+        }
+        if (char.counters <= 0) {
+          return { ok: false, error: "Franky hat keine Zähler mehr für Coup de Vent." };
+        }
+      }
+
       char.abilityUsed = true;
       char.interactedThisTurn = true;
+      player.interactedAnyThisTurn = true;
 
       state.chain.push({
         id: nextId(state, "chain"),
@@ -1660,10 +2265,29 @@ export function applyAction(
         return { ok: false, error: "Moves können nur in deiner Battle-Phase (wenn du Priority hast) genutzt werden." };
       }
       if (state.chain.length > 0) return { ok: false, error: "Löse zuerst die laufende Kette auf." };
+      if (player.cannotUseMovesThisTurn) {
+        return { ok: false, error: "Deine Charaktere können in diesem Zug keine Moves nutzen (Gesetz des Stärkeren)." };
+      }
 
       const char = player.characters[action.charZone];
       if (!char) return { ok: false, error: "Kein Charakter in dieser Zone." };
-      if (char.movedThisTurn) return { ok: false, error: "Dieser Charakter hat in dieser Battle-Phase schon einen Move genutzt." };
+
+      // Der Stratege check
+      if (player.strategistCharZone !== null && player.strategistCharZone !== action.charZone) {
+        return { ok: false, error: "Der Stratege aktiv: Nur der gewählte Charakter darf diesen Zug Moves nutzen." };
+      }
+
+      const card = getCharacterCard(char.cardId)!;
+      const maxMoves =
+        player.strategistCharZone === action.charZone
+          ? 2
+          : card.name === "Poney" && !isAbilityPassiveDisabled(state, char)
+            ? 2
+            : 1;
+
+      if (char.movesUsedThisTurn >= maxMoves || char.movedThisTurn) {
+        return { ok: false, error: "Dieser Charakter hat in dieser Battle-Phase seine Moves bereits genutzt." };
+      }
       if (
         char.statuses.includes("Vereisung") ||
         char.statuses.includes("Schlaf") ||
@@ -1672,19 +2296,57 @@ export function applyAction(
         return { ok: false, error: "Charakter kann keinen Move nutzen (Vereisung / Schlaf / Gesperrt)." };
       }
 
-      const card = getCharacterCard(char.cardId)!;
       const move = card.moves[action.moveIndex];
       if (!move) return { ok: false, error: "Ungültiger Move." };
 
-      if (move.isAttack && state.turnNumber === 1) {
-        return { ok: false, error: "Im ersten Zug des Spiels sind Angriffe nicht erlaubt!" };
+      // Benötigt checks
+      if (card.name === "Akame" && move.name === "Murasame" && !char.equips.some((e) => getCard(e.cardId).name === "Murasame")) {
+        return { ok: false, error: "Move 'Murasame' benötigt ausgerüstetes Equip 'Murasame'." };
+      }
+      if (card.name === "Yuno" && move.name === "Spirit Storm" && !char.equips.some((e) => getCard(e.cardId).name === "Bell")) {
+        return { ok: false, error: "Move 'Spirit Storm' benötigt ausgerüstetes Equip 'Bell'." };
+      }
+
+      // Ungenutzt check for Lucy Urano Metoria
+      if (card.name === "Lucy" && move.name === "Urano Metoria") {
+        const playedKeyThisTurn = player.playedCardNamesThisTurn.some((n) => n.startsWith("Schlüssel:"));
+        if (playedKeyThisTurn || char.abilityUsed) {
+          return { ok: false, error: "Urano Metoria erfordert ungenutzte Schlüssel & ungenutzten Stellargeistkönig." };
+        }
+      }
+
+      if (move.isAttack) {
+        if (state.turnNumber === 1) {
+          return { ok: false, error: "Im ersten Zug des Spiels sind Angriffe nicht erlaubt!" };
+        }
+        if (player.cannotAttackThisTurn) {
+          return { ok: false, error: "Du kannst in diesem Zug keine Angriffe durchführen." };
+        }
+        if (char.timedEffects.some((e) => e.kind === "NO_ATTACK")) {
+          return { ok: false, error: `${card.name} kann diese Runde nicht angreifen.` };
+        }
+        // Magic attack lock (Asta Black Slash / Neji 32-Orakel)
+        const dmgAttr: Attribute = move.raw.toLowerCase().includes("blitzschaden")
+          ? "Blitz"
+          : move.raw.toLowerCase().includes("feuerschaden")
+            ? "Feuer"
+            : move.raw.toLowerCase().includes("eisschaden")
+              ? "Eis"
+              : getEffectiveAttributes(char)[0] ?? card.attribute;
+        if (
+          char.magicAttacksBlockedUntilTurn !== null &&
+          state.turnNumber <= char.magicAttacksBlockedUntilTurn &&
+          MAGIC_ATTRIBUTES.includes(dmgAttr)
+        ) {
+          return { ok: false, error: `Magieangriffe von ${card.name} sind aktuell gesperrt!` };
+        }
       }
 
       const unstoppable = move.unstoppable || hasPassiveUnstoppable(state, char);
 
       if (action.targetZone === "DIRECT") {
         if (!move.isAttack) return { ok: false, error: "Nur Angriffe können den Gegner direkt angreifen." };
-        if (!canCharacterAttackDirect(opponent)) {
+        if (!canCharacterAttackDirect(opponent, state)) {
           return { ok: false, error: "Direkter Angriff nicht möglich – Gegner besitzt blockende Charaktere." };
         }
       } else {
@@ -1695,14 +2357,19 @@ export function applyAction(
         if (move.isAttack && action.targetSeat === seat) {
           return { ok: false, error: "Angriffe dürfen nur auf gegnerische Charaktere zielen." };
         }
+        if (move.hitsOpposite && !unstoppable && action.targetSeat !== seat && action.targetZone !== action.charZone) {
+          return {
+            ok: false,
+            error: `"${move.name}" kann nur den gegenüberliegenden Charakter (Zone ${action.charZone + 1}) angreifen!`,
+          };
+        }
         if (action.targetSeat !== seat) {
           if (targetChar.statuses.includes("Unberührt")) {
             return { ok: false, error: "Ziel ist Unberührt – du darfst nicht damit interagieren." };
           }
-          if (move.isAttack && targetChar.statuses.includes("Unangreifbar") && !unstoppable) {
+          if (move.isAttack && isCharacterUntargetable(state, action.targetSeat, targetChar) && !unstoppable) {
             return { ok: false, error: "Ziel ist Unangreifbar (benötigt Unaufhaltbar)." };
           }
-          // Redirect equip check
           const redirectZones = opponent.characters
             .map((c, idx) => (c && c.equips.some((e) => getCard(e.cardId).name === "Redirect") ? idx : -1))
             .filter((idx) => idx !== -1);
@@ -1712,11 +2379,12 @@ export function applyAction(
         }
       }
 
-      // Poney Yoctobottoms allows 2 attacks per turn
-      if (!(card.name === "Poney" && !char.interactedThisTurn)) {
+      char.movesUsedThisTurn += 1;
+      if (char.movesUsedThisTurn >= maxMoves) {
         char.movedThisTurn = true;
       }
       char.interactedThisTurn = true;
+      player.interactedAnyThisTurn = true;
 
       const targetLabel =
         action.targetZone === "DIRECT"
@@ -1814,10 +2482,15 @@ export function applyAction(
       if (exists) {
         char.statuses = char.statuses.filter((s) => s !== action.status);
         char.incurableStatuses = char.incurableStatuses.filter((s) => s !== action.status);
+        delete char.statusExpiries[action.status];
         if (action.status === "Vergiftung") char.poisonTurns = 0;
+        if (action.status === "Gesperrt") char.lockedByInstanceId = null;
         addLog(state, seat, `[Sandbox] ${action.status} von ${getCard(char.cardId).name} entfernt.`, "sandbox");
       } else {
-        applyStatusToCharacter(state, char, action.status, action.incurable ?? false, true);
+        applyStatusToCharacter(state, char, action.status, {
+          incurable: action.incurable ?? false,
+          bypassImmunity: true,
+        });
         addLog(
           state,
           seat,
@@ -1834,12 +2507,7 @@ export function applyAction(
       char[action.field] = Math.max(0, char[action.field] + action.delta);
       const label =
         action.field === "shields" ? "Schild" : action.field === "counters" ? "Zähler" : "Bonus-DMG";
-      addLog(
-        state,
-        seat,
-        `[Sandbox] ${getCard(char.cardId).name} ${label}: ${char[action.field]}.`,
-        "sandbox"
-      );
+      addLog(state, seat, `[Sandbox] ${getCard(char.cardId).name} ${label}: ${char[action.field]}.`, "sandbox");
       return { ok: true };
     }
 
@@ -1924,6 +2592,7 @@ export function applyAction(
             p.characters[z] = null;
             state.players[ch.owner].graveyard.push({ instanceId: ch.instanceId, cardId: ch.cardId, owner: ch.owner });
             for (const eq of ch.equips) state.players[eq.owner].graveyard.push(eq);
+            releaseLinkedLocks(state, ch.instanceId);
             count++;
           }
         }
@@ -1944,7 +2613,6 @@ export function applyAction(
       const idx = deckArr.findIndex((c) => c.instanceId === action.instanceId);
       if (idx === -1) return { ok: false, error: "Karte nicht im Deck gefunden." };
       const [found] = deckArr.splice(idx, 1);
-      // Rule: Deck is shuffled every time a card is taken from it!
       if (action.deck === "A") player.equipDeck = shuffle(player.equipDeck, rng);
       else player.mainDeck = shuffle(player.mainDeck, rng);
 
@@ -1959,28 +2627,7 @@ export function applyAction(
       } else if (action.destination === "field" && def.kind === "character") {
         const z = action.zoneIndex ?? player.characters.findIndex((c) => c === null);
         if (z < 0 || z > 3 || player.characters[z] !== null) return { ok: false, error: "Keine freie Charakterzone." };
-        player.characters[z] = {
-          instanceId: found.instanceId,
-          cardId: found.cardId,
-          owner: found.owner,
-          currentHp: def.hp,
-          maxHp: def.hp,
-          shields: 0,
-          counters: def.name === "Naruto" ? 1 : def.name === "Franky" ? 3 : 0,
-          poisonTurns: 0,
-          statuses: [],
-          incurableStatuses: [],
-          abilityUsed: false,
-          abilityDisabled: false,
-          movedThisTurn: false,
-          interactedThisTurn: true,
-          summonedTurn: state.turnNumber,
-          equips: [],
-          extraAttributes: [],
-          overrideAnime: null,
-          bonusDamage: 0,
-          notes: "",
-        };
+        player.characters[z] = createBoardCharacter(found, state.turnNumber);
         addLog(state, seat, `[Deck-Suche] ${player.name} spielt "${def.name}" direkt vom Deck aus (Deck gemischt).`, "sandbox");
       }
       return { ok: true };
@@ -2010,28 +2657,7 @@ export function applyAction(
       } else if (action.destination === "field" && def.kind === "character") {
         const z = action.zoneIndex ?? player.characters.findIndex((c) => c === null);
         if (z < 0 || z > 3 || player.characters[z] !== null) return { ok: false, error: "Keine freie Charakterzone." };
-        player.characters[z] = {
-          instanceId: card.instanceId,
-          cardId: card.cardId,
-          owner: card.owner,
-          currentHp: def.hp,
-          maxHp: def.hp,
-          shields: 0,
-          counters: 0,
-          poisonTurns: 0,
-          statuses: [],
-          incurableStatuses: [],
-          abilityUsed: false,
-          abilityDisabled: false,
-          movedThisTurn: false,
-          interactedThisTurn: true,
-          summonedTurn: state.turnNumber,
-          equips: [],
-          extraAttributes: [],
-          overrideAnime: null,
-          bonusDamage: 0,
-          notes: "Vom Friedhof",
-        };
+        player.characters[z] = createBoardCharacter(card, state.turnNumber, "Vom Friedhof");
         addLog(state, seat, `[Friedhof] "${def.name}" auf das Spielfeld gerufen!`, "sandbox");
       }
       return { ok: true };
@@ -2063,12 +2689,7 @@ export function applyAction(
       const target = state.players[action.targetSeat];
       const deckArr = action.deck === "A" ? target.equipDeck : target.mainDeck;
       const cards = deckArr.slice(0, Math.min(5, Math.max(1, action.count)));
-      state.peek = {
-        viewer: seat,
-        targetSeat: action.targetSeat,
-        deck: action.deck,
-        cards,
-      };
+      state.peek = { viewer: seat, targetSeat: action.targetSeat, deck: action.deck, cards };
       addLog(
         state,
         seat,
@@ -2118,6 +2739,7 @@ export function applyAction(
       if (!char) return { ok: false, error: "Kein Charakter in dieser Zone." };
       char.abilityUsed = false;
       char.abilityDisabled = false;
+      char.abilityDisabledUntilTurn = null;
       addLog(state, seat, `[Sandbox] Fähigkeit von ${getCard(char.cardId).name} zurückgesetzt.`, "sandbox");
       return { ok: true };
     }
@@ -2126,6 +2748,7 @@ export function applyAction(
       const char = state.players[action.targetSeat].characters[action.charZone];
       if (!char) return { ok: false, error: "Kein Charakter in dieser Zone." };
       char.abilityDisabled = action.disabled;
+      char.abilityDisabledUntilTurn = null;
       if (action.disabled) {
         for (const cl of state.chain) {
           if (cl.sourceKind === "ability" && cl.instanceId === char.instanceId) cl.negated = true;
@@ -2204,6 +2827,14 @@ export function getClientView(state: GameState, viewerSeat: PlayerSeat): ClientG
       playedCardNamesThisTurn: p.playedCardNamesThisTurn,
       freeSummonUsed: p.freeSummonUsed,
       hpAllowanceRemaining: p.hpAllowanceRemaining,
+      cannotDrawMainThisTurn: p.cannotDrawMainThisTurn,
+      cannotSummonThisTurn: p.cannotSummonThisTurn,
+      cannotAttackThisTurn: p.cannotAttackThisTurn,
+      cannotUseMovesThisTurn: p.cannotUseMovesThisTurn,
+      strategistCharZone: p.strategistCharZone,
+      trappedCharZones: p.trappedCharZones,
+      keysPlayedThisRound: p.keysPlayedThisRound,
+      keysLockedUntilTurn: p.keysLockedUntilTurn,
       mulliganDone: p.mulliganDone,
       handRevealedToOpponent: p.handRevealedToOpponent,
     };

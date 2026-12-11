@@ -156,6 +156,27 @@ export interface CardInstance {
   owner: PlayerSeat;
 }
 
+export type TimedEffectKind =
+  | "VALKYRIE_DRESS"
+  | "MASTEMA_DOOM"
+  | "SAKURA_REGEN"
+  | "DEKU_FULL_COWL"
+  | "NEST_SHIELD"
+  | "BLOCK_FIRST_MAGIC"
+  | "PROTECT_AOE1"
+  | "PROTECT_ITEMS"
+  | "SCHLACHTRUF"
+  | "TEMP_ATTRIBUTE"
+  | "NO_ATTACK";
+
+export interface TimedCharEffect {
+  kind: TimedEffectKind;
+  expiresAfterTurn: number; // expires when turnNumber > expiresAfterTurn
+  value?: number;
+  attribute?: Attribute;
+  sourceInstanceId?: string;
+}
+
 export interface BoardCharacter {
   instanceId: string;
   cardId: string;
@@ -164,11 +185,18 @@ export interface BoardCharacter {
   maxHp: number;
   shields: number;
   counters: number;
+  samehadaCounters: number;
+  orakelHits: number;
   poisonTurns: number;
   statuses: StatusEffect[];
   incurableStatuses: StatusEffect[];
+  statusExpiries: Partial<Record<StatusEffect, number>>;
+  lockedByInstanceId: string | null;
   abilityUsed: boolean;
   abilityDisabled: boolean;
+  abilityDisabledUntilTurn: number | null;
+  magicAttacksBlockedUntilTurn: number | null;
+  movesUsedThisTurn: number;
   movedThisTurn: boolean;
   interactedThisTurn: boolean;
   summonedTurn: number;
@@ -176,6 +204,7 @@ export interface BoardCharacter {
   extraAttributes: Attribute[];
   overrideAnime: string | null;
   bonusDamage: number;
+  timedEffects: TimedCharEffect[];
   notes: string;
 }
 
@@ -253,6 +282,15 @@ export interface PlayerState {
   playedCardNamesThisTurn: string[];
   freeSummonUsed: boolean;
   hpAllowanceRemaining: number;
+  cannotDrawMainThisTurn: boolean;
+  cannotSummonThisTurn: boolean;
+  cannotAttackThisTurn: boolean;
+  cannotUseMovesThisTurn: boolean;
+  strategistCharZone: number | null;
+  trappedCharZones: number[]; // Fehltritt
+  keysPlayedThisRound: number;
+  keysLockedUntilTurn: number | null;
+  interactedAnyThisTurn: boolean;
   mulliganDone: boolean;
   handRevealedToOpponent: boolean;
 }
@@ -304,6 +342,14 @@ export interface PlayerPublicView {
   playedCardNamesThisTurn: string[];
   freeSummonUsed: boolean;
   hpAllowanceRemaining: number;
+  cannotDrawMainThisTurn: boolean;
+  cannotSummonThisTurn: boolean;
+  cannotAttackThisTurn: boolean;
+  cannotUseMovesThisTurn: boolean;
+  strategistCharZone: number | null;
+  trappedCharZones: number[];
+  keysPlayedThisRound: number;
+  keysLockedUntilTurn: number | null;
   mulliganDone: boolean;
   handRevealedToOpponent: boolean;
 }

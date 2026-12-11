@@ -216,11 +216,18 @@ describe("Core Ruleset & Hybrid Engine", () => {
       maxHp: 70,
       shields: 0,
       counters: 0,
+      samehadaCounters: 0,
+      orakelHits: 0,
       poisonTurns: 0,
       statuses: [],
       incurableStatuses: [],
+      statusExpiries: {},
+      lockedByInstanceId: null,
       abilityUsed: false,
       abilityDisabled: false,
+      abilityDisabledUntilTurn: null,
+      magicAttacksBlockedUntilTurn: null,
+      movesUsedThisTurn: 0,
       movedThisTurn: false,
       interactedThisTurn: false,
       summonedTurn: 1,
@@ -228,6 +235,7 @@ describe("Core Ruleset & Hybrid Engine", () => {
       extraAttributes: [],
       overrideAnime: null,
       bonusDamage: 0,
+      timedEffects: [],
       notes: "",
     };
 
@@ -284,5 +292,238 @@ describe("Core Ruleset & Hybrid Engine", () => {
     applyAction(state, 0, { type: "SANDBOX_TOGGLE_REVEAL_HAND", targetSeat: 1 });
     const revealedView0 = getClientView(state, 0);
     expect(revealedView0.players[1].handM).not.toBeNull();
+  });
+});
+
+describe("Paket A: Timers, Equip Restrictions, Benötigt, AOE & Turn Locks", () => {
+  function placeChar(state: GameState, seat: 0 | 1, zone: number, name: string) {
+    const def = CARD_BY_NAME.get(name.toLowerCase())!;
+    if (def.kind !== "character") throw new Error("not char");
+    state.players[seat].characters[zone] = {
+      instanceId: `c-${seat}-${zone}-${name}`,
+      cardId: def.id,
+      owner: seat,
+      currentHp: def.hp,
+      maxHp: def.hp,
+      shields: 0,
+      counters: 0,
+      samehadaCounters: 0,
+      orakelHits: 0,
+      poisonTurns: 0,
+      statuses: [],
+      incurableStatuses: [],
+      statusExpiries: {},
+      lockedByInstanceId: null,
+      abilityUsed: false,
+      abilityDisabled: false,
+      abilityDisabledUntilTurn: null,
+      magicAttacksBlockedUntilTurn: null,
+      movesUsedThisTurn: 0,
+      movedThisTurn: false,
+      interactedThisTurn: false,
+      summonedTurn: state.turnNumber,
+      equips: [],
+      extraAttributes: [],
+      overrideAnime: null,
+      bonusDamage: 0,
+      timedEffects: [],
+      notes: "",
+    };
+  }
+
+  it("enforces equip restrictions with Chelsea & Mei Hatsume exceptions", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    placeChar(state, 0, 0, "Natsu");
+    placeChar(state, 0, 1, "Chelsea");
+    placeChar(state, 0, 2, "Mei Hatsume");
+
+    const murasame = CARD_BY_NAME.get("murasame")!;
+    const grimoire = CARD_BY_NAME.get("grimoire")!;
+    state.players[0].handA.push({ instanceId: "m1", cardId: murasame.id, owner: 0 });
+    state.players[0].handA.push({ instanceId: "g1", cardId: grimoire.id, owner: 0 });
+
+    // Murasame on Natsu -> blocked!
+    const bad = applyAction(state, 0, {
+      type: "PLAY_ITEM",
+      instanceId: "m1",
+      fromHand: "A",
+      equipTargetZone: 0,
+    });
+    expect(bad.ok).toBe(false);
+
+    // Murasame on Chelsea (Gaea Foundation) -> allowed!
+    const chelseaOk = applyAction(state, 0, {
+      type: "PLAY_ITEM",
+      instanceId: "m1",
+      fromHand: "A",
+      equipTargetZone: 1,
+    });
+    expect(chelseaOk.ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // Grimoire on Mei Hatsume (ignores Anime restriction & allows 2 equips) -> allowed!
+    const meiOk = applyAction(state, 0, {
+      type: "PLAY_ITEM",
+      instanceId: "g1",
+      fromHand: "A",
+      equipTargetZone: 2,
+    });
+    expect(meiOk.ok).toBe(true);
+  });
+
+  it("enforces Benötigt (Akame Murasame) and opposite-zone rule (Natsu Karyu no Hoko)", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    placeChar(state, 0, 0, "Akame");
+    placeChar(state, 0, 1, "Natsu");
+    placeChar(state, 1, 0, "Luffy");
+    placeChar(state, 1, 1, "Zorro");
+
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // Akame Move 1 (Murasame) without Murasame equipped -> blocked!
+    const noEquip = applyAction(state, 0, {
+      type: "USE_MOVE",
+      charZone: 0,
+      moveIndex: 0,
+      targetSeat: 1,
+      targetZone: 0,
+    });
+    expect(noEquip.ok).toBe(false);
+
+    // Natsu in zone 1 using Karyu no Hoko (hitsOpposite) against zone 0 -> blocked!
+    const wrongZone = applyAction(state, 0, {
+      type: "USE_MOVE",
+      charZone: 1,
+      moveIndex: 0,
+      targetSeat: 1,
+      targetZone: 0,
+    });
+    expect(wrongZone.ok).toBe(false);
+
+    // Natsu in zone 1 against opposite zone 1 -> allowed!
+    const rightZone = applyAction(state, 0, {
+      type: "USE_MOVE",
+      charZone: 1,
+      moveIndex: 0,
+      targetSeat: 1,
+      targetZone: 1,
+    });
+    expect(rightZone.ok).toBe(true);
+  });
+
+  it("enforces Turn Locks (Das Herz der Karten & Death Note) and Fehltritt zone trap", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    const heart = CARD_BY_NAME.get("das herz der karten")!;
+    state.players[0].handM.push({ instanceId: "h1", cardId: heart.id, owner: 0 });
+    expect(
+      applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "h1", fromHand: "M" }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    // Further M-Deck draw blocked this turn!
+    expect(state.players[0].cannotDrawMainThisTurn).toBe(true);
+    expect(applyAction(state, 0, { type: "SANDBOX_DRAW", deck: "M" }).ok).toBe(false);
+
+    // Fehltritt trap on Player 0's zone 2 -> summoning triggers Gesperrt for 1 round!
+    state.players[0].trappedCharZones.push(2);
+    const natsu = CARD_BY_NAME.get("natsu")!;
+    state.players[0].handM.push({ instanceId: "n-trap", cardId: natsu.id, owner: 0 });
+    expect(
+      applyAction(state, 0, {
+        type: "SUMMON_CHARACTER",
+        instanceId: "n-trap",
+        zoneIndex: 2,
+        useFreeSummon: true,
+      }).ok
+    ).toBe(true);
+    expect(state.players[0].characters[2]?.statuses).toContain("Gesperrt");
+    expect(state.players[0].characters[2]?.statusExpiries["Gesperrt"]).toBe(state.turnNumber + 1);
+  });
+
+  it("auto-expires timed statuses and releases linked locks (Juvia Water Lock) when caster dies", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    placeChar(state, 0, 0, "Juvia");
+    placeChar(state, 1, 0, "Natsu");
+
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // Juvia uses Water Lock (moveIndex 1) on Natsu
+    expect(
+      applyAction(state, 0, {
+        type: "USE_MOVE",
+        charZone: 0,
+        moveIndex: 1,
+        targetSeat: 1,
+        targetZone: 0,
+      }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.statuses).toContain("Gesperrt");
+
+    // Destroying Juvia immediately releases Natsu's lock!
+    applyAction(state, 1, {
+      type: "SANDBOX_DESTROY",
+      targetSeat: 0,
+      zoneKind: "character",
+      zoneIndex: 0,
+    });
+    expect(state.players[1].characters[0]?.statuses).not.toContain("Gesperrt");
+  });
+
+  it("blocks magic attacks after Asta Black Slash and scales Mine Pumpkin counters automatically", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    placeChar(state, 0, 0, "Asta");
+    placeChar(state, 1, 0, "Natsu");
+    placeChar(state, 0, 1, "Mine");
+    state.players[0].characters[1]!.currentHp = 20; // <30 HP => 2 counters
+    state.players[0].characters[1]!.statuses.push("Verbrennung"); // +1 counter => 3 total!
+
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // Asta Black Slash (moveIndex 1) hits Natsu -> blocks magic attacks for 1 round
+    expect(
+      applyAction(state, 0, {
+        type: "USE_MOVE",
+        charZone: 0,
+        moveIndex: 1,
+        targetSeat: 1,
+        targetZone: 0,
+      }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.magicAttacksBlockedUntilTurn).toBe(3);
+
+    // Mine uses Energieschuss (40 + 10x3 = 70, -10 Verbrennung = 60 dmg!) on Natsu (was 70 HP -> 10 HP)
+    expect(
+      applyAction(state, 0, {
+        type: "USE_MOVE",
+        charZone: 1,
+        moveIndex: 0,
+        targetSeat: 1,
+        targetZone: 0,
+      }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.currentHp).toBe(10);
   });
 });

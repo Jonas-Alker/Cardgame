@@ -161,6 +161,7 @@ export function DuelArena({
         equipDeck: [],
         handM: [],
         handA: [],
+        interactedAnyThisTurn: false,
       },
       inst.cardId
     );
@@ -1137,6 +1138,7 @@ export function DuelArena({
                   equipDeck: [],
                   handM: [],
                   handA: [],
+                  interactedAnyThisTurn: false,
                 }) && (
                   <button
                     onClick={() => {
@@ -1186,6 +1188,26 @@ export function DuelArena({
                         Freibetrag: {me.hpAllowanceRemaining} HP
                       </span>
                     </>
+                  )}
+                  {isMyTurn && me.cannotSummonThisTurn && (
+                    <span className="rounded bg-rose-500/20 border border-rose-500/50 px-2 py-0.5 text-rose-200 font-bold">
+                      🚫 Beschwörung gesperrt
+                    </span>
+                  )}
+                  {isMyTurn && (me.cannotAttackThisTurn || me.cannotUseMovesThisTurn) && (
+                    <span className="rounded bg-rose-500/20 border border-rose-500/50 px-2 py-0.5 text-rose-200 font-bold">
+                      🚫 {me.cannotUseMovesThisTurn ? "Keine Moves" : "Keine Angriffe"}
+                    </span>
+                  )}
+                  {isMyTurn && me.cannotDrawMainThisTurn && (
+                    <span className="rounded bg-amber-500/20 border border-amber-500/50 px-2 py-0.5 text-amber-200 font-bold">
+                      🚫 Kein M-Ziehen
+                    </span>
+                  )}
+                  {isMyTurn && me.strategistCharZone !== null && (
+                    <span className="rounded bg-indigo-500/20 border border-indigo-400/50 px-2 py-0.5 text-indigo-200 font-bold">
+                      🎯 Stratege: Zone {me.strategistCharZone + 1} (2 Moves)
+                    </span>
                   )}
                   {mustDiscardEnd && (
                     <span className="font-bold text-rose-300 animate-pulse">
@@ -1242,6 +1264,7 @@ export function DuelArena({
                 const ch = me.characters[cz];
                 const canDropSummon = pending?.kind === "SUMMON" && summonPaymentValid && ch === null;
                 const canEquipTarget = pending?.kind === "PLAY_ITEM" && pending.needsTarget === "equip" && ch !== null;
+                const isTrapped = me.trappedCharZones.includes(cz);
                 return (
                   <div
                     key={cz}
@@ -1249,9 +1272,11 @@ export function DuelArena({
                     className={`min-h-[146px] rounded-xl border border-dashed flex items-center justify-center transition ${
                       canDropSummon
                         ? "border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-400 cursor-pointer"
-                        : ch
-                          ? "border-transparent"
-                          : "border-slate-800 bg-slate-950/35 text-[11px] text-slate-600"
+                        : isTrapped && !ch
+                          ? "border-amber-500/70 bg-amber-950/25 text-[11px] text-amber-300"
+                          : ch
+                            ? "border-transparent"
+                            : "border-slate-800 bg-slate-950/35 text-[11px] text-slate-600"
                     } ${pending?.kind === "SWAP_CHAR" && pending.targetSeat === mySeat ? "ring-2 ring-amber-400 cursor-pointer" : ""}`}
                   >
                     {ch ? (
@@ -1270,7 +1295,7 @@ export function DuelArena({
                         onInspect={() => setInspectedCardId(ch.cardId)}
                       />
                     ) : (
-                      <span>{canDropSummon ? "+ Beschwören" : `Zone ${cz + 1}`}</span>
+                      <span>{canDropSummon ? "+ Beschwören" : isTrapped ? "⚠️ Fehltritt-Falle" : `Zone ${cz + 1}`}</span>
                     )}
                   </div>
                 );

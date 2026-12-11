@@ -128,6 +128,11 @@ export function CardTile({
                 🗡️{boardChar.equips.length}
               </span>
             )}
+            {boardChar.samehadaCounters > 0 && (
+              <span className="rounded bg-blue-500/30 px-1 text-[9px] font-bold text-blue-100 border border-blue-400/60">
+                🦈−{boardChar.samehadaCounters * 10}
+              </span>
+            )}
             {boardChar.statuses.slice(0, 3).map((st) => (
               <span key={st} className={`rounded px-1 text-[8px] font-semibold ${statusBadgeClass(st)}`}>
                 {st.slice(0, 6)}
@@ -253,30 +258,61 @@ export function CardDetailPanel({
             </div>
           ))}
 
-          {boardChar && (boardChar.equips.length > 0 || boardChar.statuses.length > 0 || boardChar.notes) && (
+          {boardChar &&
+            (boardChar.equips.length > 0 ||
+              boardChar.statuses.length > 0 ||
+              boardChar.timedEffects.length > 0 ||
+              boardChar.samehadaCounters > 0 ||
+              boardChar.magicAttacksBlockedUntilTurn !== null ||
+              boardChar.notes) && (
             <div className="rounded-lg bg-slate-950/60 p-2 border border-white/10 space-y-1.5">
               {boardChar.equips.length > 0 && (
                 <div>
                   <span className="text-[10px] uppercase text-emerald-300 font-bold">Ausgerüstet: </span>
-                  {boardChar.equips.map((eq, i) => (
+                  {boardChar.equips.map((eq) => (
                     <span
                       key={eq.instanceId}
                       className="mr-1 inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] text-emerald-200 border border-emerald-500/40"
                     >
                       {getCard(eq.cardId).name}
-                      {i < boardChar.equips.length - 1 ? "" : ""}
                     </span>
                   ))}
                 </div>
               )}
               {boardChar.statuses.length > 0 && (
                 <div className="flex flex-wrap gap-1">
-                  {boardChar.statuses.map((st) => (
-                    <span key={st} className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${statusBadgeClass(st)}`}>
-                      {st}
-                      {boardChar.incurableStatuses.includes(st) ? " (Unheilbar)" : ""}
+                  {boardChar.statuses.map((st) => {
+                    const exp = boardChar.statusExpiries[st];
+                    return (
+                      <span key={st} className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${statusBadgeClass(st)}`}>
+                        {st}
+                        {boardChar.incurableStatuses.includes(st) ? " (Unheilbar)" : ""}
+                        {exp !== undefined ? ` (bis Z${exp})` : ""}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              {(boardChar.timedEffects.length > 0 || boardChar.samehadaCounters > 0 || boardChar.magicAttacksBlockedUntilTurn !== null) && (
+                <div className="flex flex-wrap gap-1">
+                  {boardChar.timedEffects.map((ef, idx) => (
+                    <span
+                      key={idx}
+                      className="rounded bg-indigo-500/25 border border-indigo-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-200"
+                    >
+                      ⏱️ {ef.kind} (bis Z{ef.expiresAfterTurn})
                     </span>
                   ))}
+                  {boardChar.samehadaCounters > 0 && (
+                    <span className="rounded bg-blue-500/25 border border-blue-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-200">
+                      🦈 Samehada: −{boardChar.samehadaCounters * 10} Magie-DMG
+                    </span>
+                  )}
+                  {boardChar.magicAttacksBlockedUntilTurn !== null && (
+                    <span className="rounded bg-rose-500/25 border border-rose-500/50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
+                      🚫 Magieangriffe gesperrt{boardChar.magicAttacksBlockedUntilTurn < 90000 ? ` (bis Z${boardChar.magicAttacksBlockedUntilTurn})` : " (Permanent)"}
+                    </span>
+                  )}
                 </div>
               )}
               {boardChar.notes && (
