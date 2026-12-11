@@ -921,4 +921,23 @@ describe("Paket C: Boss Cards, Dynamic Moves & Triggers", () => {
     applyAction(state, 1, { type: "PASS_PRIORITY" }, fixedRng(0.2));
     expect(state.players[0].lp).toBe(7);
   });
+
+  it("skips empty Draw-Phase reaction window in hotseat mode so starter goes straight to Main Phase", () => {
+    const state = createInitialGameState("HOT01", "hotseat", 1);
+    applyAction(state, 0, { type: "SET_DECK", deck: STARTER_DECKS[0], playerName: "Alice" });
+    applyAction(state, 1, { type: "SET_DECK", deck: STARTER_DECKS[1], playerName: "Bob" });
+    applyAction(state, 0, { type: "SET_READY", ready: true }, fixedRng(0.2));
+    applyAction(state, 1, { type: "SET_READY", ready: true }, fixedRng(0.2));
+    applyAction(state, 0, { type: "MULLIGAN", keep: true }, fixedRng(0.2));
+    applyAction(state, 1, { type: "MULLIGAN", keep: true }, fixedRng(0.2));
+    applyAction(state, state.starterChooserSeat, { type: "CHOOSE_STARTER", firstSeat: 0 });
+    applyAction(state, 0, { type: "PICK_ATTRIBUTES", attributes: ["Feuer", "Wasser"] });
+    applyAction(state, 1, { type: "PICK_ATTRIBUTES", attributes: ["Kampf", "Dunkel"] });
+
+    // Lands straight in Turn 1 MAIN Phase on seat 0 (no flip to opponent's hand!)
+    expect(state.turnNumber).toBe(1);
+    expect(state.phase).toBe("MAIN");
+    expect(state.activeSeat).toBe(0);
+    expect(state.prioritySeat).toBe(0);
+  });
 });

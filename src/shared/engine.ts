@@ -2974,7 +2974,86 @@ function resolveChain(state: GameState, rng: RngFn) {
   finishChainOrAdvance(state, rng);
 }
 
+function hasAnyQuickReaction(state: GameState, seat: PlayerSeat): boolean {
+  // On Turn 1 Draw-Phase the board is completely empty (no targets, no abilities)
+  if (state.turnNumber === 1 && state.phase === "DRAW") return false;
+  const p = state.players[seat];
+  const opp = state.players[otherSeat(seat)];
+  const anyBoardChar = p.characters.some((c) => c !== null) || opp.characters.some((c) => c !== null);
+
+  for (const c of [...p.handM, ...p.handA]) {
+    if (!isItemQuickNow(p, c.cardId)) continue;
+    const item = getItemCard(c.cardId);
+    if (!item) continue;
+    if (item.name === "Mahapadma" && (state.phase !== "DRAW" || !opp.characters.some(Boolean))) continue;
+    if (item.name.startsWith("Schlüssel:")) {
+      const hasLucy = p.characters.some(
+        (ch) => ch !== null && getCard(ch.cardId).name === "Lucy" && getEffectiveAnime(ch) === "Fairy Tail"
+      );
+      if (!hasLucy) continue;
+    }
+    if (item.name === "Jutsu des Tausches") {
+      const hasNarutoTarget = state.chain.some(
+        (cl) =>
+          cl.sourceKind === "move" &&
+          !cl.negated &&
+          cl.targetSeat !== undefined &&
+          typeof cl.targetZone === "number" &&
+          state.players[cl.targetSeat].characters[cl.targetZone] !== null &&
+          getEffectiveAnime(state.players[cl.targetSeat].characters[cl.targetZone]!) === "Naruto"
+      );
+      if (!hasNarutoTarget) continue;
+    }
+    if (item.name === "Cross Tail") {
+      const oppChars = opp.characters.filter(Boolean).length;
+      const myChars = p.characters.filter(Boolean).length;
+      if (!opp.characters.some(Boolean) || !(oppChars > 1 || myChars === 0)) continue;
+    }
+    if (state.phase === "DRAW" && !anyBoardChar && item.name !== "Zeitsprung" && item.name !== "Kansou") continue;
+    return true;
+  }
+
+  for (const ch of p.characters) {
+    if (!ch || ch.abilityDisabled || ch.abilityUsed) continue;
+    if (ch.statuses.includes("Vereisung") || ch.statuses.includes("Schlaf") || ch.statuses.includes("Gesperrt")) continue;
+    const def = getCharacterCard(ch.cardId);
+    if (!def || def.ability.likelyPassive) continue;
+    if (def.name === "Kakashi" && !state.chain.some((cl) => cl.sourceKind === "move" && !cl.negated)) continue;
+    if (def.name === "Yuno" && !ch.equips.some((e) => getCard(e.cardId).name === "Bell")) continue;
+    if (def.name === "Franky" && (ch.interactedThisTurn || ch.counters <= 0)) continue;
+    if (def.name === "Hisoka" && ch.equips.length > 0) continue;
+    return true;
+  }
+  return false;
+}
+
 export function applyAction(
+  state: GameState,
+  seat: PlayerSeat,
+  action: GameAction,
+  rng: RngFn = defaultRng
+): { ok: boolean; error?: string } {
+  const res = applyActionCore(state, seat, action, rng);
+  if (!res.ok) return res;
+
+  // In Solo-Test / Hotseat mode, auto-skip empty reaction windows when the priority player has no Quick-Item / ability
+  if (state.mode === "hotseat" && !action.type.startsWith("SANDBOX_")) {
+    for (let guard = 0; guard < 6; guard++) {
+      if (state.winner !== null || state.pendingChoice !== null || state.prioritySeat === null) break;
+      const ps = state.prioritySeat;
+      const shouldAutoPass =
+        state.chain.length > 0
+          ? !hasAnyQuickReaction(state, ps)
+          : ps !== state.activeSeat && !hasAnyQuickReaction(state, ps);
+      if (!shouldAutoPass) break;
+      const passRes = applyActionCore(state, ps, { type: "PASS_PRIORITY" }, rng);
+      if (!passRes.ok) break;
+    }
+  }
+  return res;
+}
+
+function applyActionCore(
   state: GameState,
   seat: PlayerSeat,
   action: GameAction,
