@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ALL_CARDS, getCard, getCharacterCard, getItemCard } from "../../shared/cards";
-import { canCharacterAttackDirect, isItemQuickNow } from "../../shared/engine";
+import { canCharacterAttackDirect, getCharacterMoves, isItemQuickNow } from "../../shared/engine";
 import {
   ALL_ATTRIBUTES,
   ALL_STATUSES,
@@ -162,6 +162,9 @@ export function DuelArena({
         equipDeck: [],
         handM: [],
         handA: [],
+        kuromeKilledLastRound: [],
+        kuromeKilledThisRound: [],
+        roterFadenMillUsedTurn: -1,
         interactedAnyThisTurn: false,
       },
       inst.cardId
@@ -1115,9 +1118,13 @@ export function DuelArena({
                 <button
                   disabled={
                     me.freeSummonUsed ||
-                    ![summonCardDef.attribute, ...summonCardDef.secondaryAttributes].some((a) =>
+                    (![summonCardDef.attribute, ...summonCardDef.secondaryAttributes].some((a) =>
                       me.chosenAttributes.includes(a)
-                    )
+                    ) &&
+                      !(
+                        (summonCardDef.name === "Kisame" || summonCardDef.name === "Hidan") &&
+                        me.items.some((it) => it && getCard(it.cardId).name === "Akatsuki-Versammlung")
+                      ))
                   }
                   onClick={() => setPending({ ...pending, useFreeSummon: true })}
                   className={`rounded-lg px-2.5 py-1 text-xs font-bold border cursor-pointer disabled:opacity-35 ${
@@ -1234,6 +1241,9 @@ export function DuelArena({
                   equipDeck: [],
                   handM: [],
                   handA: [],
+                  kuromeKilledLastRound: [],
+                  kuromeKilledThisRound: [],
+                  roterFadenMillUsedTurn: -1,
                   interactedAnyThisTurn: false,
                 }) && (
                   <button
@@ -1303,6 +1313,17 @@ export function DuelArena({
                   {isMyTurn && me.strategistCharZone !== null && (
                     <span className="rounded bg-indigo-500/20 border border-indigo-400/50 px-2 py-0.5 text-indigo-200 font-bold">
                       🎯 Stratege: Zone {me.strategistCharZone + 1} (2 Moves)
+                    </span>
+                  )}
+                  {me.items.some((it) => it && getCard(it.cardId).name === "Akatsuki-Versammlung") && (
+                    <span className="rounded bg-rose-950/70 border border-rose-500/60 px-2 py-0.5 text-rose-200 font-bold">
+                      ☁️ Akatsuki:{" "}
+                      {
+                        ["Kisame", "Amaterasu", "Hidan", "Kopfgeld", "Menschenmarionette", "Kunst der Explosion"].filter(
+                          (n) => me.playedCardNamesAllGame.includes(n)
+                        ).length
+                      }
+                      /6
                     </span>
                   )}
                   {mustDiscardEnd && (
@@ -1578,25 +1599,35 @@ export function DuelArena({
                         </div>
                         {view.phase === "BATTLE" && isMyTurn && hasPriority && !selectedCharObj.movedThisTurn && (
                           <div className="space-y-1">
-                            {getCharacterCard(selectedCharObj.cardId)?.moves.map((m, idx) => (
-                              <button
-                                key={idx}
-                                onClick={() =>
-                                  setPending({
-                                    kind: "USE_MOVE",
-                                    charZone: selectedBoardChar.zone,
-                                    moveIndex: idx,
-                                  })
-                                }
-                                className="w-full rounded-lg bg-rose-600/90 px-3 py-1.5 text-left font-bold text-white hover:bg-rose-500 cursor-pointer"
-                              >
-                                ⚔️ Move {idx + 1}: {m.name} {m.damageFormula || (m.damage ? `(${m.damage})` : "")}
-                              </button>
-                            ))}
+                            {getCharacterMoves(selectedCharObj).map((m, idx) => {
+                              const locked = selectedCharObj.lockedMoveIndices.includes(idx);
+                              return (
+                                <button
+                                  key={idx}
+                                  disabled={locked}
+                                  onClick={() =>
+                                    setPending({
+                                      kind: "USE_MOVE",
+                                      charZone: selectedBoardChar.zone,
+                                      moveIndex: idx,
+                                    })
+                                  }
+                                  className="w-full rounded-lg bg-rose-600/90 px-3 py-1.5 text-left font-bold text-white hover:bg-rose-500 disabled:opacity-40 cursor-pointer"
+                                >
+                                  {locked ? "🔒" : "⚔️"} Move {idx + 1}: {m.name}{" "}
+                                  {m.damageFormula || (m.damage ? `(${m.damage})` : "")}
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
 
-                        {hasPriority && !selectedCharObj.abilityUsed && !selectedCharObj.abilityDisabled && (
+                        {hasPriority &&
+                          !selectedCharObj.abilityDisabled &&
+                          (!selectedCharObj.abilityUsed ||
+                            (getCard(selectedCharObj.cardId).name === "Chrollo" &&
+                              selectedCharObj.equips.some((e) => getCard(e.cardId).name === "Lesezeichen") &&
+                              selectedCharObj.extraMoves.length < 2)) && (
                           <button
                             onClick={() =>
                               onAction({

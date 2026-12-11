@@ -2,7 +2,58 @@ import { describe, expect, it } from "vitest";
 import { CARD_BY_NAME, CARD_CATALOG, validateDeck } from "./cards";
 import { applyAction, createInitialGameState, getClientView } from "./engine";
 import { STARTER_DECKS } from "./starter-decks";
-import type { GameState } from "./types";
+import type { BoardCharacter, GameState } from "./types";
+
+function makeBoardChar(state: GameState, seat: 0 | 1, name: string, instanceId?: string): BoardCharacter {
+  const def = CARD_BY_NAME.get(name.toLowerCase())!;
+  if (def.kind !== "character") throw new Error(`Not a character: ${name}`);
+  return {
+    instanceId: instanceId ?? `c-${seat}-${name}-${Math.random().toString(36).slice(2, 6)}`,
+    cardId: def.id,
+    owner: seat,
+    currentHp: def.hp,
+    maxHp: def.hp,
+    shields: 0,
+    counters: 0,
+    samehadaCounters: 0,
+    orakelHits: 0,
+    poisonTurns: 0,
+    statuses: [],
+    incurableStatuses: [],
+    statusExpiries: {},
+    lockedByInstanceId: null,
+    kurapikaAttribute: null,
+    gonChargedTurn: null,
+    starDressForm: null,
+    extraMoves: [],
+    lockedMoveIndices: [],
+    stolenFromInstanceId: null,
+    geassUsedTargets: [],
+    hidanLastAttackedId: null,
+    cursedByHidanId: null,
+    uravityTouchedTurn: null,
+    damageTakenThisRound: 0,
+    damageTakenLastRound: 0,
+    crazySlotsMultiplier: null,
+    bountyMarked: false,
+    cannotDirectAttack: false,
+    cannotPayHp: false,
+    abilityUsed: false,
+    abilityDisabled: false,
+    abilityDisabledUntilTurn: null,
+    magicAttacksBlockedUntilTurn: null,
+    movesUsedThisTurn: 0,
+    movedThisTurn: false,
+    interactedThisTurn: false,
+    summonedTurn: state.turnNumber,
+    equips: [],
+    extraAttributes: [],
+    overrideAnime: null,
+    bonusDamage: 0,
+    timedEffects: [],
+    notes: "",
+  };
+}
 
 function fixedRng(val = 0.2) {
   return () => val;
@@ -216,38 +267,9 @@ describe("Core Ruleset & Hybrid Engine", () => {
     expect(applyAction(state, 1, { type: "PASS_PRIORITY" }).ok).toBe(true);
 
     // Put Kakashi with an Equip on Player 1's board
-    state.players[1].characters[0] = {
-      instanceId: "k1",
-      cardId: kakashiId,
-      owner: 1,
-      currentHp: 70,
-      maxHp: 70,
-      shields: 0,
-      counters: 0,
-      samehadaCounters: 0,
-      orakelHits: 0,
-      poisonTurns: 0,
-      statuses: [],
-      incurableStatuses: [],
-      statusExpiries: {},
-      lockedByInstanceId: null,
-      kurapikaAttribute: null,
-      gonChargedTurn: null,
-      abilityUsed: false,
-      abilityDisabled: false,
-      abilityDisabledUntilTurn: null,
-      magicAttacksBlockedUntilTurn: null,
-      movesUsedThisTurn: 0,
-      movedThisTurn: false,
-      interactedThisTurn: false,
-      summonedTurn: 1,
-      equips: [{ instanceId: "eq1", cardId: raidSuitId, owner: 1 }],
-      extraAttributes: [],
-      overrideAnime: null,
-      bonusDamage: 0,
-      timedEffects: [],
-      notes: "",
-    };
+    const kakashiBoard = makeBoardChar(state, 1, "Kakashi", "k1");
+    kakashiBoard.equips = [{ instanceId: "eq1", cardId: raidSuitId, owner: 1 }];
+    state.players[1].characters[0] = kakashiBoard;
 
     expect(applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" }).ok).toBe(true);
     expect(applyAction(state, 1, { type: "PASS_PRIORITY" }).ok).toBe(true);
@@ -307,40 +329,7 @@ describe("Core Ruleset & Hybrid Engine", () => {
 
 describe("Paket A: Timers, Equip Restrictions, Benötigt, AOE & Turn Locks", () => {
   function placeChar(state: GameState, seat: 0 | 1, zone: number, name: string) {
-    const def = CARD_BY_NAME.get(name.toLowerCase())!;
-    if (def.kind !== "character") throw new Error("not char");
-    state.players[seat].characters[zone] = {
-      instanceId: `c-${seat}-${zone}-${name}`,
-      cardId: def.id,
-      owner: seat,
-      currentHp: def.hp,
-      maxHp: def.hp,
-      shields: 0,
-      counters: 0,
-      samehadaCounters: 0,
-      orakelHits: 0,
-      poisonTurns: 0,
-      statuses: [],
-      incurableStatuses: [],
-      statusExpiries: {},
-      lockedByInstanceId: null,
-      kurapikaAttribute: null,
-      gonChargedTurn: null,
-      abilityUsed: false,
-      abilityDisabled: false,
-      abilityDisabledUntilTurn: null,
-      magicAttacksBlockedUntilTurn: null,
-      movesUsedThisTurn: 0,
-      movedThisTurn: false,
-      interactedThisTurn: false,
-      summonedTurn: state.turnNumber,
-      equips: [],
-      extraAttributes: [],
-      overrideAnime: null,
-      bonusDamage: 0,
-      timedEffects: [],
-      notes: "",
-    };
+    state.players[seat].characters[zone] = makeBoardChar(state, seat, name, `c-${seat}-${zone}-${name}`);
   }
 
   it("enforces equip restrictions with Chelsea & Mei Hatsume exceptions", () => {
@@ -542,40 +531,7 @@ describe("Paket A: Timers, Equip Restrictions, Benötigt, AOE & Turn Locks", () 
 
 describe("Paket B: Interactive Choices, Deck/Grave Searches & Semicolon Costs", () => {
   function placeCharB(state: GameState, seat: 0 | 1, zone: number, name: string) {
-    const def = CARD_BY_NAME.get(name.toLowerCase())!;
-    if (def.kind !== "character") throw new Error("not char");
-    state.players[seat].characters[zone] = {
-      instanceId: `cb-${seat}-${zone}-${name}`,
-      cardId: def.id,
-      owner: seat,
-      currentHp: def.hp,
-      maxHp: def.hp,
-      shields: 0,
-      counters: 0,
-      samehadaCounters: 0,
-      orakelHits: 0,
-      poisonTurns: 0,
-      statuses: [],
-      incurableStatuses: [],
-      statusExpiries: {},
-      lockedByInstanceId: null,
-      kurapikaAttribute: null,
-      gonChargedTurn: null,
-      abilityUsed: false,
-      abilityDisabled: false,
-      abilityDisabledUntilTurn: null,
-      magicAttacksBlockedUntilTurn: null,
-      movesUsedThisTurn: 0,
-      movedThisTurn: false,
-      interactedThisTurn: false,
-      summonedTurn: state.turnNumber,
-      equips: [],
-      extraAttributes: [],
-      overrideAnime: null,
-      bonusDamage: 0,
-      timedEffects: [],
-      notes: "",
-    };
+    state.players[seat].characters[zone] = makeBoardChar(state, seat, name, `cb-${seat}-${zone}-${name}`);
   }
 
   it("opens Zeitsprung choice modal on resolution and hides private options from opponent", () => {
@@ -727,5 +683,242 @@ describe("Paket B: Interactive Choices, Deck/Grave Searches & Semicolon Costs", 
       }).ok
     ).toBe(true);
     expect(state.players[0].characters[0]?.cardId).toBe(naruto.id);
+  });
+});
+
+describe("Paket C: Boss Cards, Dynamic Moves & Triggers", () => {
+  it("protects Akatsuki-Versammlung via discard and wins when all 6 Akatsuki cards are played", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    const akatsuki = CARD_BY_NAME.get("akatsuki-versammlung")!;
+    const hidan = CARD_BY_NAME.get("hidan")!;
+
+    // Place Akatsuki-Versammlung on board + 1 spare copy in hand
+    state.players[0].items[0] = {
+      instanceId: "ak-board",
+      cardId: akatsuki.id,
+      owner: 0,
+      itemType: "Perma",
+      counters: 0,
+      interactedThisTurn: false,
+    };
+    state.players[0].handM.push({ instanceId: "ak-spare", cardId: akatsuki.id, owner: 0 });
+
+    // Try to destroy Akatsuki -> protected by discarding spare copy!
+    applyAction(state, 1, {
+      type: "SANDBOX_DESTROY",
+      targetSeat: 0,
+      zoneKind: "item",
+      zoneIndex: 0,
+    });
+    expect(state.players[0].items[0]?.instanceId).toBe("ak-board");
+    expect(state.players[0].handM.some((c) => c.instanceId === "ak-spare")).toBe(false);
+
+    // Pre-mark 5 of 6 required cards as played, then summon Hidan via Akatsuki 1-LP free summon -> instant win!
+    state.players[0].playedCardNamesAllGame = [
+      "Kisame",
+      "Amaterasu",
+      "Kopfgeld",
+      "Menschenmarionette",
+      "Kunst der Explosion",
+    ];
+    state.players[0].handM.push({ instanceId: "hidan-1", cardId: hidan.id, owner: 0 });
+    expect(
+      applyAction(state, 0, {
+        type: "SUMMON_CHARACTER",
+        instanceId: "hidan-1",
+        zoneIndex: 0,
+        useFreeSummon: true,
+      }).ok
+    ).toBe(true);
+
+    expect(state.players[0].lp).toBe(5); // Paid 1 LP for Hidan via Akatsuki-Versammlung
+    expect(state.phase).toBe("GAME_OVER");
+    expect(state.winner).toBe(0);
+    expect(state.winReason).toContain("Akatsuki-Versammlung");
+  });
+
+  it("auto-equips Star Dress on solo Fairy Tail Lucy and activates Taurus/Leo Star Dress forms", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    const lucy = CARD_BY_NAME.get("lucy")!;
+    const starDress = CARD_BY_NAME.get("star dress")!;
+    const taurus = CARD_BY_NAME.get("schlüssel: taurus")!;
+    const leo = CARD_BY_NAME.get("schlüssel: leo")!;
+
+    state.players[0].chosenAttributes = ["Licht", "Feuer"];
+    state.players[0].handM.push({ instanceId: "lucy-1", cardId: lucy.id, owner: 0 });
+    state.players[0].equipDeck.push({ instanceId: "sd-1", cardId: starDress.id, owner: 0 });
+    state.players[0].handA.push({ instanceId: "key-taurus", cardId: taurus.id, owner: 0 });
+    state.players[0].handA.push({ instanceId: "key-leo", cardId: leo.id, owner: 0 });
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Natsu", "opp-natsu");
+
+    // Summon Lucy alone -> triggers STAR_DRESS_AUTO_EQUIP choice!
+    expect(
+      applyAction(state, 0, {
+        type: "SUMMON_CHARACTER",
+        instanceId: "lucy-1",
+        zoneIndex: 0,
+        useFreeSummon: true,
+      }).ok
+    ).toBe(true);
+    expect(state.pendingChoice?.kind).toBe("STAR_DRESS_AUTO_EQUIP");
+    expect(
+      applyAction(state, 0, {
+        type: "RESOLVE_CHOICE",
+        choiceId: state.pendingChoice!.id,
+        optionId: "YES",
+      }).ok
+    ).toBe(true);
+    expect(state.players[0].characters[0]?.equips.some((e) => e.cardId === starDress.id)).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // Play Schlüssel: Taurus -> 40 DMG to Natsu + Lucy gains Star Dress Taurus (extra move Erdwelle!)
+    expect(
+      applyAction(state, 0, {
+        type: "PLAY_ITEM",
+        instanceId: "key-taurus",
+        fromHand: "A",
+        targetSeat: 1,
+        targetZone: 0,
+      }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    expect(state.players[1].characters[0]?.currentHp).toBe(50);
+    expect(state.players[0].characters[0]?.starDressForm).toBe("Taurus");
+    expect(state.players[0].characters[0]?.extraMoves.some((m) => m.name === "Erdwelle")).toBe(true);
+
+    // Play Schlüssel: Leo -> overwrites Star Dress to Leo (+10 DMG on Lucy-Kick, Erdwelle removed)
+    expect(
+      applyAction(state, 0, {
+        type: "PLAY_ITEM",
+        instanceId: "key-leo",
+        fromHand: "A",
+        targetSeat: 1,
+        targetZone: 0,
+      }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[0].characters[0]?.starDressForm).toBe("Leo");
+    expect(state.players[0].characters[0]?.extraMoves.length).toBe(0);
+  });
+
+  it("enforces Hidan Yashin (cursed enemy mirrors damage & Hidan is indestructible while cursed)", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Hidan", "hidan-b");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Natsu", "natsu-b"); // 90 HP
+
+    // Battle Phase: Hidan hits Natsu with Sensenhieb (30 dmg -> 60 HP), then next battle uses Fluch
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 0, moveIndex: 0, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.currentHp).toBe(60);
+    expect(state.players[0].characters[0]?.hidanLastAttackedId).toBe("natsu-b");
+
+    // Reset Hidan's moved flag for test and use Fluch (moveIndex 1)
+    state.players[0].characters[0]!.movedThisTurn = false;
+    state.players[0].characters[0]!.movesUsedThisTurn = 0;
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 0, moveIndex: 1, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.cursedByHidanId).toBe("hidan-b");
+
+    // Now end turn -> Player 1 attacks Hidan for 40 dmg: Hidan mirrors 40 dmg onto cursed Natsu (60 -> 20 HP)!
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" }); // Turn 3 (Player 1)
+    applyAction(state, 0, { type: "PASS_PRIORITY" }); // Main
+    applyAction(state, 1, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    // Lower Hidan to 20 HP first so 40 dmg would normally kill him -> Yashin keeps him alive & mirrors 40 dmg to Natsu!
+    state.players[0].characters[0]!.currentHp = 20;
+    expect(
+      applyAction(state, 1, { type: "USE_MOVE", charZone: 0, moveIndex: 1, targetSeat: 0, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    expect(state.players[0].characters[0]).not.toBeNull(); // Hidan survived thanks to Yashin!
+    expect(state.players[1].characters[0]?.currentHp).toBe(20); // 60 - 40 mirrored!
+  });
+
+  it("handles Uravity touch/release damage, Chrollo Skill Hunter steal+lock, and Kopfgeld +2 draw", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Uravity", "urav-1");
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Chrollo", "chrollo-1");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Natsu", "natsu-target");
+    state.players[1].characters[0]!.bountyMarked = true; // Simulate Kopfgeld mark
+
+    // Turn 2: Uravity touches Natsu with Sanfte Berührung (moveIndex 0)
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 0, moveIndex: 0, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.uravityTouchedTurn).toBe(2);
+
+    // Advance turn counter to 6 (4 turns elapsed -> 40 DMG on Aufhebung!)
+    state.turnNumber = 6;
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 0 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.currentHp).toBe(50); // 90 - 40!
+
+    // Chrollo activates Skill Hunter -> steals Uravity's Sanfte Berührung & locks it on Uravity!
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 1 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("CHROLLO_STEAL_MOVE");
+    expect(
+      applyAction(state, 0, {
+        type: "RESOLVE_CHOICE",
+        choiceId: state.pendingChoice!.id,
+        optionId: "urav-1:0",
+      }).ok
+    ).toBe(true);
+    expect(state.players[0].characters[1]?.extraMoves.length).toBe(1);
+    expect(state.players[0].characters[0]?.lockedMoveIndices).toContain(0);
+
+    // Destroying bounty-marked Natsu lets Player 0 draw 2 cards!
+    const prevHand = state.players[0].handM.length;
+    applyAction(state, 0, {
+      type: "SANDBOX_DESTROY",
+      targetSeat: 1,
+      zoneKind: "character",
+      zoneIndex: 0,
+    });
+    expect(state.players[0].handM.length).toBe(prevHand + 2);
+  });
+
+  it("runs Momobami automatic double dice roll in Draw-Phase", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Momobami", "momo-1");
+
+    // End Turn 1 -> Turn 2 Draw-Phase runs Momobami dice with fixedRng(0.2):
+    // Math.floor(0.2 * 6) + 1 = 2 (even => owner seat 0), d2 = 2 (even => +1 LP)!
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" }, fixedRng(0.2));
+    applyAction(state, 1, { type: "PASS_PRIORITY" }, fixedRng(0.2));
+    expect(state.players[0].lp).toBe(7);
   });
 });

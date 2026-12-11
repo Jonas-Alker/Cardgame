@@ -133,6 +133,31 @@ export function CardTile({
                 🦈−{boardChar.samehadaCounters * 10}
               </span>
             )}
+            {boardChar.starDressForm && (
+              <span className="rounded bg-yellow-500/30 px-1 text-[9px] font-bold text-yellow-100 border border-yellow-400/60">
+                ⭐{boardChar.starDressForm}
+              </span>
+            )}
+            {boardChar.cursedByHidanId && (
+              <span className="rounded bg-red-600/40 px-1 text-[9px] font-bold text-red-100 border border-red-400/60">
+                🩸Fluch
+              </span>
+            )}
+            {boardChar.uravityTouchedTurn !== null && (
+              <span className="rounded bg-pink-500/35 px-1 text-[9px] font-bold text-pink-100 border border-pink-400/60">
+                🖐️Z{boardChar.uravityTouchedTurn}
+              </span>
+            )}
+            {boardChar.bountyMarked && (
+              <span className="rounded bg-amber-500/35 px-1 text-[9px] font-bold text-amber-100 border border-amber-400/60">
+                💰
+              </span>
+            )}
+            {boardChar.crazySlotsMultiplier && (
+              <span className="rounded bg-fuchsia-500/35 px-1 text-[9px] font-bold text-fuchsia-100 border border-fuchsia-400/60">
+                🎲×{boardChar.crazySlotsMultiplier}
+              </span>
+            )}
             {boardChar.statuses.slice(0, 3).map((st) => (
               <span key={st} className={`rounded px-1 text-[8px] font-semibold ${statusBadgeClass(st)}`}>
                 {st.slice(0, 6)}
@@ -146,7 +171,9 @@ export function CardTile({
       <div className="relative z-10 flex items-center justify-between gap-1 text-[9px] text-slate-300/90 border-t border-white/10 pt-1">
         {isChar ? (
           <span className="truncate">
-            {boardChar?.movedThisTurn ? "✓ Move genutzt" : `${card.moves.length} Move(s)`}
+            {boardChar?.movedThisTurn
+              ? "✓ Move genutzt"
+              : `${card.moves.length + (boardChar?.extraMoves.length ?? 0)} Move(s)`}
           </span>
         ) : (
           <span className="truncate">{card.artRef || itemStyle!.label}</span>
@@ -242,21 +269,29 @@ export function CardDetailPanel({
             </p>
           </div>
 
-          {card.moves.map((m, idx) => (
-            <div key={idx} className="rounded-lg bg-slate-950/60 p-2 border border-white/10">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-amber-200">
-                  Move {idx + 1}: {m.name}
-                </span>
-                {m.isAttack && (
-                  <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[11px] font-bold text-rose-200 border border-rose-500/50">
-                    ⚔️ {m.damageFormula || (m.damage !== null ? `${m.damage} DMG` : "Angriff")}
+          {(boardChar ? [...card.moves, ...boardChar.extraMoves] : card.moves).map((m, idx) => {
+            const isLocked = boardChar?.lockedMoveIndices.includes(idx) ?? false;
+            return (
+              <div
+                key={idx}
+                className={`rounded-lg bg-slate-950/60 p-2 border ${
+                  isLocked ? "border-rose-500/50 opacity-70" : "border-white/10"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-amber-200">
+                    Move {idx + 1}: {m.name} {isLocked ? "🔒 (Gesperrt)" : ""}
                   </span>
-                )}
+                  {m.isAttack && (
+                    <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[11px] font-bold text-rose-200 border border-rose-500/50">
+                      ⚔️ {m.damageFormula || (m.damage !== null ? `${m.damage} DMG` : "Angriff")}
+                    </span>
+                  )}
+                </div>
+                {m.description && <p className="mt-1 text-slate-200 leading-relaxed">{m.description}</p>}
               </div>
-              {m.description && <p className="mt-1 text-slate-200 leading-relaxed">{m.description}</p>}
-            </div>
-          ))}
+            );
+          })}
 
           {boardChar &&
             (boardChar.equips.length > 0 ||
@@ -264,6 +299,12 @@ export function CardDetailPanel({
               boardChar.timedEffects.length > 0 ||
               boardChar.samehadaCounters > 0 ||
               boardChar.magicAttacksBlockedUntilTurn !== null ||
+              boardChar.starDressForm !== null ||
+              boardChar.cursedByHidanId !== null ||
+              boardChar.uravityTouchedTurn !== null ||
+              boardChar.bountyMarked ||
+              boardChar.crazySlotsMultiplier !== null ||
+              boardChar.damageTakenLastRound > 0 ||
               boardChar.notes) && (
             <div className="rounded-lg bg-slate-950/60 p-2 border border-white/10 space-y-1.5">
               {boardChar.equips.length > 0 && (
@@ -311,6 +352,36 @@ export function CardDetailPanel({
                   {boardChar.magicAttacksBlockedUntilTurn !== null && (
                     <span className="rounded bg-rose-500/25 border border-rose-500/50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
                       🚫 Magieangriffe gesperrt{boardChar.magicAttacksBlockedUntilTurn < 90000 ? ` (bis Z${boardChar.magicAttacksBlockedUntilTurn})` : " (Permanent)"}
+                    </span>
+                  )}
+                  {boardChar.starDressForm && (
+                    <span className="rounded bg-yellow-500/25 border border-yellow-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-200">
+                      ⭐ Star Dress: {boardChar.starDressForm}
+                    </span>
+                  )}
+                  {boardChar.cursedByHidanId && (
+                    <span className="rounded bg-red-600/30 border border-red-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-red-200">
+                      🩸 Von Hidan verflucht (Yashin)
+                    </span>
+                  )}
+                  {boardChar.uravityTouchedTurn !== null && (
+                    <span className="rounded bg-pink-500/25 border border-pink-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-pink-200">
+                      🖐️ Von Uravity berührt (Zug {boardChar.uravityTouchedTurn})
+                    </span>
+                  )}
+                  {boardChar.bountyMarked && (
+                    <span className="rounded bg-amber-500/25 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                      💰 Kopfgeldmarke (+2 Karten bei Zerstörung)
+                    </span>
+                  )}
+                  {boardChar.crazySlotsMultiplier !== null && (
+                    <span className="rounded bg-fuchsia-500/25 border border-fuchsia-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-200">
+                      🎲 Crazy Slots: ×{boardChar.crazySlotsMultiplier} ({boardChar.crazySlotsMultiplier * 10} DMG)
+                    </span>
+                  )}
+                  {boardChar.damageTakenLastRound > 0 && (
+                    <span className="rounded bg-slate-700/60 border border-slate-500/50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200">
+                      🛡️ Letzte Runde erlitten: {boardChar.damageTakenLastRound} DMG
                     </span>
                   )}
                 </div>

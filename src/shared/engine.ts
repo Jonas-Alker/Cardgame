@@ -8,6 +8,7 @@ import {
   type BoardCharacter,
   type CardInstance,
   type ChainLink,
+  type CharacterMove,
   type ChoiceOption,
   type ClientGameView,
   type DeckList,
@@ -19,6 +20,7 @@ import {
   type PlayerPublicView,
   type PlayerSeat,
   type PlayerState,
+  type StarDressForm,
   type StatusEffect,
 } from "./types";
 
@@ -85,6 +87,10 @@ function createEmptyPlayer(seat: PlayerSeat, name: string): PlayerState {
     items: [null, null, null],
     graveyard: [],
     playedCardNamesThisTurn: [],
+    playedCardNamesAllGame: [],
+    kuromeKilledLastRound: [],
+    kuromeKilledThisRound: [],
+    roterFadenMillUsedTurn: -1,
     freeSummonUsed: false,
     hpAllowanceRemaining: 60,
     cannotDrawMainThisTurn: false,
@@ -121,6 +127,20 @@ function createBoardCharacter(inst: CardInstance, turnNumber: number, note = "")
     lockedByInstanceId: null,
     kurapikaAttribute: null,
     gonChargedTurn: null,
+    starDressForm: null,
+    extraMoves: [],
+    lockedMoveIndices: [],
+    stolenFromInstanceId: null,
+    geassUsedTargets: [],
+    hidanLastAttackedId: null,
+    cursedByHidanId: null,
+    uravityTouchedTurn: null,
+    damageTakenThisRound: 0,
+    damageTakenLastRound: 0,
+    crazySlotsMultiplier: null,
+    bountyMarked: false,
+    cannotDirectAttack: false,
+    cannotPayHp: false,
     abilityUsed: false,
     abilityDisabled: false,
     abilityDisabledUntilTurn: null,
@@ -162,6 +182,7 @@ export function createInitialGameState(
     matchScore: [0, 0],
     bestOf,
     lastLoserSeat: null,
+    recentMoves: [],
     peek: null,
     pendingChoice: null,
     log: [],
@@ -173,9 +194,157 @@ function otherSeat(seat: PlayerSeat): PlayerSeat {
   return seat === 0 ? 1 : 0;
 }
 
+export function getCharacterMoves(char: BoardCharacter): CharacterMove[] {
+  const base = getCharacterCard(char.cardId)?.moves ?? [];
+  return [...base, ...char.extraMoves];
+}
+
+export function areEquipsIgnoredInBattle(state: GameState): boolean {
+  if (state.phase !== "BATTLE") return false;
+  for (const p of state.players) {
+    for (const c of p.characters) {
+      if (c && getCard(c.cardId).name === "Eustass Kidd" && !isAbilityPassiveDisabled(state, c)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const AKATSUKI_REQUIRED = [
+  "Kisame",
+  "Amaterasu",
+  "Hidan",
+  "Kopfgeld",
+  "Menschenmarionette",
+  "Kunst der Explosion",
+];
+
+function recordCardPlayed(state: GameState, seat: PlayerSeat, cardName: string) {
+  const p = state.players[seat];
+  if (!p.playedCardNamesAllGame.includes(cardName)) {
+    p.playedCardNamesAllGame.push(cardName);
+  }
+  checkAkatsukiWin(state, seat);
+}
+
+function checkAkatsukiWin(state: GameState, seat: PlayerSeat) {
+  if (state.winner !== null) return;
+  if (!hasActivePerma(state, seat, "Akatsuki-Versammlung")) return;
+  const played = state.players[seat].playedCardNamesAllGame;
+  if (AKATSUKI_REQUIRED.every((req) => played.includes(req))) {
+    finishGame(state, seat, "Akatsuki-Versammlung: Alle 6 Akatsuki-Karten ausgespielt!");
+  }
+}
+
+const STAR_DRESS_MOVES: Record<"Taurus" | "Aries", CharacterMove> = {
+  Taurus: {
+    name: "Erdwelle",
+    description: "macht Erde-Schaden, greift gegenüberliegenden Charakter an, Flächenschaden 1",
+    raw: "Erdwelle (macht Erde-Schaden, greift gegenüberliegenden Charakter an, Flächenschaden 1) 30",
+    isAttack: true,
+    damage: 30,
+    damageFormula: null,
+    aoeLevel: 1,
+    multiHit: 1,
+    unstoppable: false,
+    incurable: false,
+    hitsAllEnemies: false,
+    hitsOpposite: true,
+    statusEffects: [],
+  },
+  Aries: {
+    name: "Wool Shield",
+    description: "Lucy erhält 1 Schild",
+    raw: "Wool Shield (Lucy erhält 1 Schild)",
+    isAttack: false,
+    damage: null,
+    damageFormula: null,
+    aoeLevel: 0,
+    multiHit: 1,
+    unstoppable: false,
+    incurable: false,
+    hitsAllEnemies: false,
+    hitsOpposite: false,
+    statusEffects: [],
+  },
+};
+
+const SHAMSHIR_MOVE: CharacterMove = {
+  name: "Schwerthieb (Shamshir)",
+  description: "Windangriff (verdoppelt bei Vollmond)",
+  raw: "Schwerthieb 30 (Windangriff)",
+  isAttack: true,
+  damage: 30,
+  damageFormula: null,
+  aoeLevel: 0,
+  multiHit: 1,
+  unstoppable: false,
+  incurable: false,
+  hitsAllEnemies: false,
+  hitsOpposite: false,
+  statusEffects: [],
+};
+
+const GEASS_MOVE: CharacterMove = {
+  name: "Geass",
+  description: "Wähle einen gegnerischen Charakter und lasse ihn einen seiner Moves gegen ein beliebiges Ziel nutzen (1x pro Charakter)",
+  raw: "Geass (Wähle einen gegnerischen Charakter und lasse ihn einen seiner Moves gegen einen beliebigen Charakter nutzen)",
+  isAttack: false,
+  damage: null,
+  damageFormula: null,
+  aoeLevel: 0,
+  multiHit: 1,
+  unstoppable: false,
+  incurable: false,
+  hitsAllEnemies: false,
+  hitsOpposite: false,
+  statusEffects: [],
+};
+
+function applyStarDressForm(state: GameState, seat: PlayerSeat, form: StarDressForm) {
+  const player = state.players[seat];
+  const lucy = player.characters.find(
+    (c) =>
+      c !== null &&
+      getCard(c.cardId).name === "Lucy" &&
+      c.equips.some((e) => getCard(e.cardId).name === "Star Dress")
+  );
+  if (!lucy) return;
+
+  // Replace previous Star Dress bonus moves
+  lucy.extraMoves = lucy.extraMoves.filter((m) => m.name !== "Erdwelle" && m.name !== "Wool Shield");
+  lucy.starDressForm = form;
+
+  if (form === "Taurus") lucy.extraMoves.push({ ...STAR_DRESS_MOVES.Taurus });
+  if (form === "Aries") lucy.extraMoves.push({ ...STAR_DRESS_MOVES.Aries });
+
+  addLog(state, seat, `✨ Star Dress aktiviert: Lucy nimmt die ${form}-Form an!`, "action");
+}
+
+function triggerUravityRelease(state: GameState, uravitySeat: PlayerSeat, rng: RngFn, reason: string) {
+  const oppSeat = otherSeat(uravitySeat);
+  let hitAny = false;
+  for (let z = 0; z < 4; z++) {
+    const enemy = state.players[oppSeat].characters[z];
+    if (enemy && enemy.uravityTouchedTurn !== null) {
+      const elapsed = Math.max(1, state.turnNumber - enemy.uravityTouchedTurn);
+      enemy.uravityTouchedTurn = null;
+      hitAny = true;
+      applyDamageToCharacter(state, oppSeat, z, elapsed * 10, "Normal", false, rng, true);
+    }
+  }
+  if (hitAny) {
+    addLog(state, uravitySeat, `Uravity (${reason}): Berührte Gegner erleiden Schaden nach vergangenen Zügen × 10!`, "combat");
+  }
+}
+
 export function getEffectiveAttributes(char: BoardCharacter): Attribute[] {
   const tempAttr = char.timedEffects.find((e) => e.kind === "TEMP_ATTRIBUTE")?.attribute;
   if (tempAttr) return [tempAttr];
+  if (char.starDressForm === "Aquarius") return ["Wasser"];
+  if (char.starDressForm === "Taurus") return ["Kampf"];
+  if (char.starDressForm === "Virgo") return ["Erde"];
   const card = getCharacterCard(char.cardId);
   if (!card) return [];
   return Array.from(
@@ -258,6 +427,7 @@ function hasPassiveUnstoppable(state: GameState, char: BoardCharacter): boolean 
   if (name === "Tsukushi" || name === "Neji Hyuga" || name === "Lysop" || name === "Leorio") {
     return true;
   }
+  if (char.starDressForm === "Sagittarius") return true;
   if (name === "Carrot" && hasActivePerma(state, "ANY", "Vollmond")) return true;
   if (
     name === "Noelle" &&
@@ -475,21 +645,70 @@ function destroyCharacter(
   zoneIndex: number,
   reason: string,
   rng: RngFn,
-  bypassIndestructible = false
+  bypassIndestructible = false,
+  attackerRef?: { seat: PlayerSeat; zone: number }
 ): boolean {
   const player = state.players[seat];
   const char = player.characters[zoneIndex];
   if (!char) return false;
+  const charDef = getCharacterCard(char.cardId);
+
+  // Hidan Yashin: indestructible while any enemy character on board is cursed by Hidan
+  const isHidanYashin =
+    charDef?.name === "Hidan" &&
+    !isAbilityPassiveDisabled(state, char) &&
+    state.players.some((p) => p.characters.some((c) => c !== null && c.cursedByHidanId === char.instanceId));
 
   const isTenrouProtected =
     hasActivePerma(state, seat, "Tenrou Jima") && getEffectiveAnime(char) === "Fairy Tail";
-  if (!bypassIndestructible && (char.statuses.includes("Unzerstörbar") || isTenrouProtected)) {
-    addLog(state, "SYSTEM", `${getCard(char.cardId).name} ist unzerstörbar!`, "combat");
+  if (!bypassIndestructible && (char.statuses.includes("Unzerstörbar") || isTenrouProtected || isHidanYashin)) {
+    addLog(
+      state,
+      "SYSTEM",
+      `${getCard(char.cardId).name} ist unzerstörbar${isHidanYashin ? " (Yashin)" : ""}!`,
+      "combat"
+    );
     return false;
   }
 
-  // Reinkarnationsgürtel: bounce instead of destroy
-  const hasReincarnation = char.equips.some((e) => getCard(e.cardId).name === "Reinkarnationsgürtel");
+  // Roter Faden des Schicksals: prevent Black Clover battle destruction by milling 1 M (with Charmy) or discarding 1 hand card
+  if (
+    attackerRef &&
+    hasActivePerma(state, seat, "Roter Faden des Schicksals") &&
+    getEffectiveAnime(char) === "Black Clover"
+  ) {
+    const hasCharmy = player.characters.some((c) => c !== null && getCard(c.cardId).name === "Charmy");
+    if (hasCharmy && player.roterFadenMillUsedTurn !== state.turnNumber && player.mainDeck.length > 0) {
+      player.roterFadenMillUsedTurn = state.turnNumber;
+      const milled = player.mainDeck.shift()!;
+      player.graveyard.push(milled);
+      char.currentHp = Math.max(10, char.currentHp);
+      addLog(
+        state,
+        seat,
+        `Roter Faden des Schicksals (Charmy-Bonus): 1 M-Karte gemillt – ${getCard(char.cardId).name} überlebt mit ${char.currentHp} HP!`,
+        "combat"
+      );
+      return false;
+    } else if (player.handM.length > 0) {
+      const disc = player.handM.pop()!;
+      player.graveyard.push(disc);
+      char.currentHp = Math.max(10, char.currentHp);
+      addLog(
+        state,
+        seat,
+        `Roter Faden des Schicksals: "${getCard(disc.cardId).name}" abgeworfen – ${getCard(char.cardId).name} überlebt mit ${char.currentHp} HP!`,
+        "combat"
+      );
+      return false;
+    }
+  }
+
+  const equipsIgnored = areEquipsIgnoredInBattle(state);
+
+  // Reinkarnationsgürtel: bounce instead of destroy (ignored by Eustass Kidd in Battle Phase!)
+  const hasReincarnation =
+    !equipsIgnored && char.equips.some((e) => getCard(e.cardId).name === "Reinkarnationsgürtel");
   if (hasReincarnation) {
     bounceCharacter(state, seat, zoneIndex);
     addLog(
@@ -501,14 +720,17 @@ function destroyCharacter(
     return true;
   }
 
+  const hadItem36 = !equipsIgnored && char.equips.some((e) => getCard(e.cardId).name === "Item 36");
+  const wasBounty = char.bountyMarked;
+
   player.characters[zoneIndex] = null;
-  state.players[char.owner].graveyard.push({
+  const graveInst: CardInstance = {
     instanceId: char.instanceId,
     cardId: char.cardId,
     owner: char.owner,
-  });
+  };
+  state.players[char.owner].graveyard.push(graveInst);
 
-  // Rule: Equip shuffles back into A-Deck on character destruction
   for (const eq of char.equips) {
     const eqOwner = state.players[eq.owner];
     eqOwner.equipDeck.push(eq);
@@ -522,8 +744,43 @@ function destroyCharacter(
     "combat"
   );
 
-  // Release any linked locks (Water Lock / Black Whip)
+  // Release any linked locks (Water Lock / Black Whip) and Chrollo stolen moves
   releaseLinkedLocks(state, char.instanceId);
+  for (const p of state.players) {
+    for (const c of p.characters) {
+      if (c && c.stolenFromInstanceId === char.instanceId) {
+        c.extraMoves = [];
+        c.stolenFromInstanceId = null;
+        addLog(state, "SYSTEM", `Chrollos gespeicherter Move entfernt (Ursprungscharakter zerstört).`, "info");
+      }
+    }
+  }
+
+  // Uravity death release: all touched enemy characters take elapsed turns * 10 damage!
+  if (charDef?.name === "Uravity") {
+    triggerUravityRelease(state, seat, rng, "Zerstörung");
+  }
+
+  // Kopfgeld (Kakuzu): destroying a bounty-marked character lets the opponent draw 2 cards!
+  if (wasBounty) {
+    const killerSeat = otherSeat(seat);
+    drawFromDeck(state, killerSeat, "M");
+    drawFromDeck(state, killerSeat, "M");
+    addLog(state, killerSeat, `💰 Kopfgeld kassiert! ${state.players[killerSeat].name} zieht 2 Karten!`, "action");
+  }
+
+  // Kurome killed tracking
+  if (attackerRef) {
+    const attacker = state.players[attackerRef.seat].characters[attackerRef.zone];
+    if (attacker && getCard(attacker.cardId).name === "Kurome") {
+      state.players[attackerRef.seat].kuromeKilledThisRound.push(graveInst);
+    }
+    // Item 36 retaliation: destroys the character that defeated the equipped character!
+    if (hadItem36 && attacker) {
+      destroyCharacter(state, attackerRef.seat, attackerRef.zone, "Item 36", rng);
+    }
+  }
+
   return true;
 }
 
@@ -571,6 +828,24 @@ function destroyItemZone(state: GameState, seat: PlayerSeat, zoneIndex: number, 
     return false;
   }
 
+  // Akatsuki-Versammlung protection: discard or mill another copy to prevent destruction
+  if (getCard(item.cardId).name === "Akatsuki-Versammlung") {
+    const handCopyIdx = player.handM.findIndex((c) => getCard(c.cardId).name === "Akatsuki-Versammlung");
+    if (handCopyIdx !== -1) {
+      const [copy] = player.handM.splice(handCopyIdx, 1);
+      player.graveyard.push(copy);
+      addLog(state, seat, `Akatsuki-Versammlung schützt sich selbst (Kopie von Hand abgeworfen)!`, "combat");
+      return false;
+    }
+    const deckCopyIdx = player.mainDeck.findIndex((c) => getCard(c.cardId).name === "Akatsuki-Versammlung");
+    if (deckCopyIdx !== -1) {
+      const [copy] = player.mainDeck.splice(deckCopyIdx, 1);
+      player.graveyard.push(copy);
+      addLog(state, seat, `Akatsuki-Versammlung schützt sich selbst (Kopie vom M-Deck gemillt)!`, "combat");
+      return false;
+    }
+  }
+
   player.items[zoneIndex] = null;
   state.players[item.owner].graveyard.push({
     instanceId: item.instanceId,
@@ -596,7 +871,9 @@ function applyDamageToCharacter(
   sourceAttribute: Attribute | null,
   unstoppable: boolean,
   rng: RngFn,
-  isEffectDamage = false
+  isEffectDamage = false,
+  attackerRef?: { seat: PlayerSeat; zone: number },
+  isYashinMirror = false
 ): number {
   const player = state.players[targetSeat];
   const char = player.characters[targetZone];
@@ -651,8 +928,9 @@ function applyDamageToCharacter(
     }
   }
 
-  // Raid-Suit immune to Feuer
+  // Raid-Suit immune to Feuer (ignored by Eustass Kidd in Battle Phase)
   if (
+    !areEquipsIgnoredInBattle(state) &&
     sourceAttribute === "Feuer" &&
     char.equips.some((e) => getCard(e.cardId).name === "Raid-Suit")
   ) {
@@ -714,6 +992,7 @@ function applyDamageToCharacter(
   char.currentHp = tenrouActive
     ? Math.max(10, char.currentHp - finalDmg)
     : Math.max(0, char.currentHp - finalDmg);
+  char.damageTakenThisRound += finalDmg;
 
   addLog(
     state,
@@ -722,8 +1001,26 @@ function applyDamageToCharacter(
     "combat"
   );
 
+  // Hidan Yashin damage mirror: cursed enemy takes the same damage!
+  if (!isYashinMirror && card?.name === "Hidan" && !isAbilityPassiveDisabled(state, char) && finalDmg > 0) {
+    for (const s of [0, 1] as PlayerSeat[]) {
+      for (let z = 0; z < 4; z++) {
+        const cursed = state.players[s].characters[z];
+        if (cursed && cursed.cursedByHidanId === char.instanceId) {
+          addLog(
+            state,
+            targetSeat,
+            `🩸 Yashin spiegelt ${finalDmg} Schaden auf den verfluchten ${getCard(cursed.cardId).name}!`,
+            "combat"
+          );
+          applyDamageToCharacter(state, s, z, finalDmg, "Dunkel", true, rng, true, undefined, true);
+        }
+      }
+    }
+  }
+
   if (char.currentHp <= 0) {
-    destroyCharacter(state, targetSeat, targetZone, "HP auf 0", rng);
+    destroyCharacter(state, targetSeat, targetZone, "HP auf 0", rng, false, attackerRef);
   }
   return finalDmg;
 }
@@ -784,6 +1081,7 @@ export function startMatch(state: GameState, rng: RngFn = defaultRng): { ok: boo
   state.prioritySeat = null;
   state.consecutivePasses = 0;
   state.pendingPhaseAdvance = null;
+  state.recentMoves = [];
   state.peek = null;
   state.pendingChoice = null;
 
@@ -797,6 +1095,10 @@ export function startMatch(state: GameState, rng: RngFn = defaultRng): { ok: boo
     p.items = [null, null, null];
     p.graveyard = [];
     p.playedCardNamesThisTurn = [];
+    p.playedCardNamesAllGame = [];
+    p.kuromeKilledLastRound = [];
+    p.kuromeKilledThisRound = [];
+    p.roterFadenMillUsedTurn = -1;
     p.freeSummonUsed = false;
     p.hpAllowanceRemaining = 60;
     p.cannotDrawMainThisTurn = false;
@@ -831,9 +1133,17 @@ function processTurnExpirations(state: GameState, rng: RngFn) {
 
   for (const seat of [0, 1] as PlayerSeat[]) {
     const p = state.players[seat];
-    // Reset per-round Schlüssel counter on start of each new round (odd turns)
+    // Reset per-round trackers on start of each new round (odd turns)
     if (turn % 2 === 1) {
       p.keysPlayedThisRound = 0;
+      p.kuromeKilledLastRound = [...p.kuromeKilledThisRound];
+      p.kuromeKilledThisRound = [];
+      for (const ch of p.characters) {
+        if (ch) {
+          ch.damageTakenLastRound = ch.damageTakenThisRound;
+          ch.damageTakenThisRound = 0;
+        }
+      }
     }
     if (p.keysLockedUntilTurn !== null && turn > p.keysLockedUntilTurn) {
       p.keysLockedUntilTurn = null;
@@ -950,6 +1260,35 @@ function enterDrawPhase(state: GameState, rng: RngFn) {
       `Zug ${state.turnNumber} (${active.name}) – Draw-Phase: Karten gezogen.`,
       "system"
     );
+  }
+
+  // Momobami (Kakegurui): automatic double dice roll in every Draw-Phase!
+  for (const s of [0, 1] as PlayerSeat[]) {
+    for (const c of state.players[s].characters) {
+      if (c && getCard(c.cardId).name === "Momobami" && !isAbilityPassiveDisabled(state, c)) {
+        const d1 = Math.floor(rng() * 6) + 1;
+        const d2 = Math.floor(rng() * 6) + 1;
+        const targetS: PlayerSeat = d1 % 2 === 0 ? s : otherSeat(s);
+        if (d2 % 2 === 0) {
+          state.players[targetS].lp = Math.min(20, state.players[targetS].lp + 1);
+          addLog(
+            state,
+            s,
+            `🎲 Momobami würfelt (${d1}, ${d2}): ${state.players[targetS].name} heilt +1 LP (${state.players[targetS].lp} LP)!`,
+            "action"
+          );
+        } else {
+          addLog(
+            state,
+            s,
+            `🎲 Momobami würfelt (${d1}, ${d2}): ${state.players[targetS].name} verliert 1 LP!`,
+            "combat"
+          );
+          reduceLp(state, targetS, 1, "Momobami Würfel");
+          if (state.winner !== null) return;
+        }
+      }
+    }
   }
 
   state.prioritySeat = otherSeat(state.activeSeat);
@@ -1140,8 +1479,55 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     return;
   }
   const card = getCharacterCard(char.cardId);
-  const move = card?.moves[link.moveIndex ?? 0];
+  const allMoves = getCharacterMoves(char);
+  const moveIdx = link.moveIndex ?? 0;
+  let move = allMoves[moveIdx];
   if (!card || !move) return;
+
+  // Record move usage for Chrollo (Skill Hunter) & Kakashi (Kopierninja)
+  const recordedAttr: Attribute = move.raw.toLowerCase().includes("windangriff")
+    ? "Wind"
+    : move.raw.toLowerCase().includes("erde-schaden")
+      ? "Erde"
+      : move.raw.toLowerCase().includes("blitzschaden")
+        ? "Blitz"
+        : move.raw.toLowerCase().includes("feuerschaden")
+          ? "Feuer"
+          : move.raw.toLowerCase().includes("eisschaden")
+            ? "Eis"
+            : getEffectiveAttributes(char)[0] ?? card.attribute;
+
+  state.recentMoves.push({
+    cardId: char.cardId,
+    cardName: card.name,
+    moveIndex: moveIdx,
+    move: { ...move },
+    attribute: recordedAttr,
+    sourceInstanceId: char.instanceId,
+    sourceSeat: link.seat,
+    usedTurn: state.turnNumber,
+  });
+  if (state.recentMoves.length > 30) state.recentMoves.shift();
+
+  // Kakashi Kopierninja: copies the last Feuer/Wasser/Erde/Blitz attack used since Kakashi entered!
+  if (card.name === "Kakashi" && move.name === "Kopierninja") {
+    const copyableAttrs: Attribute[] = ["Feuer", "Wasser", "Erde", "Blitz"];
+    const found = [...state.recentMoves]
+      .reverse()
+      .find(
+        (rm) =>
+          rm.sourceInstanceId !== char.instanceId &&
+          rm.usedTurn >= char.summonedTurn &&
+          rm.move.isAttack &&
+          copyableAttrs.includes(rm.attribute)
+      );
+    if (!found) {
+      addLog(state, link.seat, `Kopierninja: Seit Kakashis Beschwörung wurde kein Feuer-/Wasser-/Erde-/Blitz-Angriff genutzt.`, "info");
+      return;
+    }
+    move = { ...found.move, name: `Kopierninja (${found.move.name})` };
+    addLog(state, link.seat, `👁️ Kakashi kopiert "${found.move.name}" (${found.attribute}) von ${found.cardName}!`, "combat");
+  }
 
   // Toge Rückhall counter
   if (card.name === "Toge") {
@@ -1170,6 +1556,96 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
   if (!move.isAttack) {
     const lower = move.raw.toLowerCase();
     const targetChar = state.players[targetSeat].characters[targetZone];
+
+    // Geass (Equip move): force enemy character to use one of its moves against any character!
+    if (move.name === "Geass" && targetChar) {
+      if (char.geassUsedTargets.includes(targetChar.instanceId)) {
+        addLog(state, link.seat, `Geass wurde gegen ${getCard(targetChar.cardId).name} bereits eingesetzt!`, "info");
+        return;
+      }
+      const enemyMoves = getCharacterMoves(targetChar);
+      if (enemyMoves.length === 0) {
+        addLog(state, link.seat, `Geass: ${getCard(targetChar.cardId).name} besitzt keine Moves.`, "info");
+        return;
+      }
+      char.geassUsedTargets.push(targetChar.instanceId);
+      setChoice(state, {
+        seat: link.seat,
+        title: `👁️ Geass → ${getCard(targetChar.cardId).name}`,
+        subtitle: "Wähle den Move, den dieser gegnerische Charakter ausführen soll:",
+        cardId: char.cardId,
+        kind: "GEASS_SELECT_MOVE",
+        options: enemyMoves.map((m, idx) => ({
+          id: String(idx),
+          label: m.name,
+          description: m.damage ? `${m.damage} DMG – ${m.description || m.raw}` : m.description || m.raw,
+        })),
+        context: { victimSeat: targetSeat, victimZone: targetZone },
+      });
+      return;
+    }
+
+    // Hidan Fluch: curses the last enemy character attacked by Hidan
+    if (card.name === "Hidan" && move.name === "Fluch") {
+      if (!char.hidanLastAttackedId) {
+        addLog(state, link.seat, `Fluch: Hidan hat noch keinen Gegner angegriffen!`, "info");
+        return;
+      }
+      let cursedName: string | null = null;
+      for (const s of [0, 1] as PlayerSeat[]) {
+        for (const c of state.players[s].characters) {
+          if (!c) continue;
+          if (c.cursedByHidanId === char.instanceId) c.cursedByHidanId = null;
+          if (c.instanceId === char.hidanLastAttackedId) {
+            c.cursedByHidanId = char.instanceId;
+            cursedName = getCard(c.cardId).name;
+          }
+        }
+      }
+      if (cursedName) {
+        addLog(state, link.seat, `🩸 Hidan verflucht ${cursedName}! (Hidan ist unzerstörbar & spiegelt Schaden)`, "combat");
+      } else {
+        addLog(state, link.seat, `Fluch: Der zuletzt angegriffene Gegner ist nicht mehr auf dem Feld.`, "info");
+      }
+      return;
+    }
+
+    // Kurome March of the Dead: revives characters killed by Kurome last round onto Kurome's side!
+    if (card.name === "Kurome" && move.name === "March of the Dead") {
+      const candidates = attackerPlayer.kuromeKilledLastRound;
+      if (candidates.length === 0) {
+        addLog(state, link.seat, `March of the Dead: Kurome hat letzte Runde keine Charaktere zerstört.`, "info");
+        return;
+      }
+      let revived = 0;
+      for (const inst of candidates) {
+        const openZ = attackerPlayer.characters.findIndex((c) => c === null);
+        if (openZ === -1) break;
+        // Pull from whichever graveyard holds it
+        let pulled: CardInstance | null = null;
+        for (const s of [0, 1] as PlayerSeat[]) {
+          const gi = state.players[s].graveyard.findIndex((g) => g.instanceId === inst.instanceId);
+          if (gi !== -1) {
+            [pulled] = state.players[s].graveyard.splice(gi, 1);
+            break;
+          }
+        }
+        if (pulled) {
+          attackerPlayer.characters[openZ] = createBoardCharacter(pulled, state.turnNumber, "March of the Dead");
+          revived++;
+        }
+      }
+      attackerPlayer.kuromeKilledLastRound = [];
+      addLog(state, link.seat, `💀 March of the Dead: Kurome beschwört ${revived} besiegte(n) Charakter(e) zurück!`, "action");
+      return;
+    }
+
+    // Star Dress Aries: Wool Shield
+    if (move.name === "Wool Shield") {
+      char.shields += 1;
+      addLog(state, link.seat, `Wool Shield: ${card.name} erhält 1 Schild (gesamt: ${char.shields}).`, "action");
+      return;
+    }
 
     // Special utility moves
     if (card.name === "Gon" && move.name === "Jajanken" && link.jajankenMode === "PAPIER") {
@@ -1395,11 +1871,39 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     return;
   }
 
+  // Uravity Sanfte Berührung: marks enemy target with touch turn instead of dealing immediate damage
+  if (card.name === "Uravity" && move.name === "Sanfte Berührung") {
+    const tChar = state.players[targetSeat].characters[targetZone];
+    if (tChar) {
+      tChar.uravityTouchedTurn = state.turnNumber;
+      addLog(
+        state,
+        link.seat,
+        `🖐️ Uravity berührt ${getCard(tChar.cardId).name} (Zug ${state.turnNumber} – Schaden bei Aufhebung/Zerstörung).`,
+        "combat"
+      );
+    }
+    return;
+  }
+
   // Compute damage
   let baseDmg = move.damage ?? 0;
   if (link.jajankenMode === "STEIN") baseDmg = 70;
   if (link.jajankenMode === "SCHERE") baseDmg = 20;
   if (link.gearMode === "GEAR3") baseDmg += 10;
+  if (card.name === "Red Riot" && move.name === "Red Counter") {
+    baseDmg = char.damageTakenLastRound;
+    addLog(state, link.seat, `🛡️ Red Counter kontert mit ${baseDmg} Schaden (Schaden der letzten Runde)!`, "combat");
+  }
+  if (card.name === "Kyte" && move.name === "Clown Roulette" && char.crazySlotsMultiplier) {
+    baseDmg = 10 * char.crazySlotsMultiplier;
+  }
+  if (move.name === "Schwerthieb (Shamshir)" && hasActivePerma(state, "ANY", "Vollmond")) {
+    baseDmg *= 2;
+  }
+  if (card.name === "Lucy" && move.name === "Lucy-Kick" && char.starDressForm === "Leo") {
+    baseDmg += 10;
+  }
   if (move.damageFormula) {
     const f = move.damageFormula.toLowerCase();
     if (f.includes("schwert")) {
@@ -1429,13 +1933,16 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
   }
   if (card.name === "Carrot" && hasActivePerma(state, "ANY", "Vollmond")) baseDmg += 20;
   if (card.name === "Tsukuyomi" && hasActivePerma(state, "ANY", "Vollmond")) baseDmg *= 2;
-  if (card.name === "Wave" && move.name === "Grand Fall" && char.equips.some((e) => getCard(e.cardId).name === "Mastema")) {
-    baseDmg += 20;
+  const ignoreEquips = areEquipsIgnoredInBattle(state);
+  if (!ignoreEquips) {
+    if (card.name === "Wave" && move.name === "Grand Fall" && char.equips.some((e) => getCard(e.cardId).name === "Mastema")) {
+      baseDmg += 20;
+    }
+    if (card.name === "Kisame" && move.name === "Hieb" && char.equips.some((e) => getCard(e.cardId).name === "Samehada")) {
+      baseDmg += 20;
+    }
+    if (char.equips.some((e) => getCard(e.cardId).name === "Raid-Suit")) baseDmg += 20;
   }
-  if (card.name === "Kisame" && move.name === "Hieb" && char.equips.some((e) => getCard(e.cardId).name === "Samehada")) {
-    baseDmg += 20;
-  }
-  if (char.equips.some((e) => getCard(e.cardId).name === "Raid-Suit")) baseDmg += 20;
   if (char.timedEffects.some((e) => e.kind === "VALKYRIE_DRESS")) baseDmg += 10;
   if (char.timedEffects.some((e) => e.kind === "DEKU_FULL_COWL")) baseDmg += 20;
   if (char.timedEffects.some((e) => e.kind === "SCHLACHTRUF")) baseDmg += 10;
@@ -1452,13 +1959,17 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
 
   baseDmg += char.bonusDamage;
 
-  const dmgAttr: Attribute = move.raw.toLowerCase().includes("blitzschaden")
-    ? "Blitz"
-    : move.raw.toLowerCase().includes("feuerschaden")
-      ? "Feuer"
-      : move.raw.toLowerCase().includes("eisschaden")
-        ? "Eis"
-        : getEffectiveAttributes(char)[0] ?? card.attribute;
+  const dmgAttr: Attribute = move.raw.toLowerCase().includes("windangriff")
+    ? "Wind"
+    : move.raw.toLowerCase().includes("erde-schaden")
+      ? "Erde"
+      : move.raw.toLowerCase().includes("blitzschaden")
+        ? "Blitz"
+        : move.raw.toLowerCase().includes("feuerschaden")
+          ? "Feuer"
+          : move.raw.toLowerCase().includes("eisschaden")
+            ? "Eis"
+            : getEffectiveAttributes(char)[0] ?? card.attribute;
 
   // Samehada counters reduce magic attack damage by 10 per counter
   if (MAGIC_ATTRIBUTES.includes(dmgAttr) && char.samehadaCounters > 0) {
@@ -1525,12 +2036,19 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     }
   }
 
-  const hasWeakSpot = char.equips.some((e) => getCard(e.cardId).name === "Schwachpunktvisier");
-  const hasSamehada = char.equips.some((e) => getCard(e.cardId).name === "Samehada");
+  const hasWeakSpot = !ignoreEquips && char.equips.some((e) => getCard(e.cardId).name === "Schwachpunktvisier");
+  const hasSamehada = !ignoreEquips && char.equips.some((e) => getCard(e.cardId).name === "Samehada");
+  const attackerRef = { seat: link.seat, zone: charZone };
+  let destroyedEnemyInBattle = false;
 
   for (const t of targets) {
     const tChar = state.players[t.seat].characters[t.zone];
     if (!tChar) continue;
+
+    // Hidan tracks last enemy target attacked with Sensenhieb
+    if (card.name === "Hidan" && t.seat !== link.seat) {
+      char.hidanLastAttackedId = tChar.instanceId;
+    }
 
     // Shoto Eiswand protects from Flächenschaden 1 splash
     if (t.isAoeSplash && move.aoeLevel === 1 && tChar.timedEffects.some((e) => e.kind === "PROTECT_AOE1")) {
@@ -1541,8 +2059,14 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     const extraDmg =
       hasWeakSpot && tChar.statuses.some((s) => NEGATIVE_STATUSES.includes(s)) ? 20 : 0;
 
+    const kuromeUnstoppable =
+      card.name === "Kurome" && !isAbilityPassiveDisabled(state, char) && tChar.currentHp <= 30;
+    const effectiveUnstoppable = unstoppable || kuromeUnstoppable;
+
     if (card.name === "Akame" && move.name === "Murasame") {
-      destroyCharacter(state, t.seat, t.zone, "Murasame", rng);
+      if (destroyCharacter(state, t.seat, t.zone, "Murasame", rng, false, attackerRef) && t.seat !== link.seat) {
+        destroyedEnemyInBattle = true;
+      }
       continue;
     }
 
@@ -1555,13 +2079,18 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
         t.zone,
         baseDmg + extraDmg,
         dmgAttr,
-        unstoppable,
-        rng
+        effectiveUnstoppable,
+        rng,
+        false,
+        attackerRef
       );
       if (dmg > 0) dealtAny = true;
     }
 
     const survivor = state.players[t.seat].characters[t.zone];
+    if (!survivor && t.seat !== link.seat) {
+      destroyedEnemyInBattle = true;
+    }
     if (survivor) {
       // Samehada counter (max 2)
       if (hasSamehada && dealtAny && survivor.samehadaCounters < 2) {
@@ -1611,6 +2140,52 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
           incurable: move.incurable,
           expiresAfterTurn: expTurn,
         });
+      }
+    }
+  }
+
+  // Post-battle equip triggers (Befreiungsschlag / Verschrotten) when attacker survived and destroyed an enemy
+  const livingAttacker = attackerPlayer.characters[charZone];
+  if (destroyedEnemyInBattle && livingAttacker && !ignoreEquips && state.pendingChoice === null && state.winner === null) {
+    const befreiung = livingAttacker.equips.find((e) => getCard(e.cardId).name === "Befreiungsschlag");
+    if (befreiung) {
+      setChoice(state, {
+        seat: link.seat,
+        title: "⚡ Befreiungsschlag auslösen?",
+        subtitle: `${card.name} hat einen Gegner besiegt! Befreiungsschlag auf den Friedhof legen für einen sofortigen 2. Angriff?`,
+        cardId: befreiung.cardId,
+        kind: "BEFREIUNGSSCHLAG_TRIGGER",
+        options: [
+          { id: "YES", label: "⚔️ Ja – Zweiter Angriff!", description: "Befreiungsschlag auf Friedhof legen" },
+          { id: "NO", label: "Nein, behalten" },
+        ],
+        context: { charZone },
+      });
+    } else {
+      const verschrotten = livingAttacker.equips.find((e) => getCard(e.cardId).name === "Verschrotten");
+      if (verschrotten) {
+        const oppItems = state.players[otherSeat(link.seat)].items
+          .map((it, iz) => (it ? { it, iz } : null))
+          .filter((x): x is { it: NonNullable<typeof x>["it"]; iz: number } => x !== null);
+        if (oppItems.length > 0) {
+          setChoice(state, {
+            seat: link.seat,
+            title: "💥 Verschrotten – Item zerstören",
+            subtitle: `${card.name} hat einen Gegner besiegt! Wähle ein gegnerisches Item zum Zerstören:`,
+            cardId: verschrotten.cardId,
+            kind: "VERSCHROTTEN_TARGET",
+            options: [
+              ...oppItems.map(({ it, iz }) => ({
+                id: String(iz),
+                label: `Zone ${iz + 1}: ${getCard(it.cardId).name}`,
+                description: `${it.itemType}-Item`,
+                cardId: it.cardId,
+              })),
+              { id: "SKIP", label: "Kein Item zerstören" },
+            ],
+            context: { targetSeat: otherSeat(link.seat) },
+          });
+        }
       }
     }
   }
@@ -1889,10 +2464,116 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
       if (c) applyStatusToCharacter(state, c, "Vereisung", { expiresAfterTurn: state.turnNumber });
     }
     addLog(state, seat, `Mahapadma vereist gegnerische Charaktere für 1 Zug!`, "action");
-  } else if (name === "Death Note" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
-    destroyCharacter(state, link.targetSeat, link.targetZone, "Death Note", rng);
-    state.players[seat].cannotSummonThisTurn = true;
-    addLog(state, seat, `Death Note: Du darfst diesen Zug keine weiteren Charaktere ausspielen.`, "info");
+  } else if (name === "Akatsuki-Versammlung") {
+    addLog(state, seat, `☁️ Akatsuki-Versammlung ist aktiv! (${state.players[seat].playedCardNamesAllGame.filter((n) => AKATSUKI_REQUIRED.includes(n)).length}/6 Akatsuki-Karten gespielt)`, "action");
+    checkAkatsukiWin(state, seat);
+  } else if (name === "Shinigamiaugen") {
+    state.players[opp].handRevealedToOpponent = true;
+    addLog(state, seat, `👁️ Shinigamiaugen aktiv: Gegnerische Hand ist sichtbar & Charaktere auf der Hand sind gültige Death-Note-Ziele!`, "action");
+  } else if (name === "Kopfgeld") {
+    const oppChars = state.players[opp].characters
+      .map((c, z) => (c ? { c, z } : null))
+      .filter((x): x is { c: BoardCharacter; z: number } => x !== null);
+    if (oppChars.length === 0) {
+      addLog(state, seat, `Kopfgeld: Gegner hat keinen Charakter für eine Kopfgeldmarke.`, "info");
+    } else {
+      setChoice(state, {
+        seat: opp,
+        title: "💰 Kopfgeld – Ziel wählen",
+        subtitle: "Wähle einen deiner Charaktere für die Kopfgeldmarke (bei Zerstörung zieht der Gegner 2 Karten):",
+        cardId: itemDef.id,
+        kind: "KOPFGELD_TARGET",
+        options: oppChars.map(({ c, z }) => ({
+          id: String(z),
+          label: `Zone ${z + 1}: ${getCard(c.cardId).name}`,
+          description: `${c.currentHp}/${c.maxHp} HP`,
+          cardId: c.cardId,
+        })),
+        context: { targetSeat: opp },
+      });
+    }
+  } else if (name === "Shintenshin no Jutsu" && link.targetSeat === opp && typeof link.targetZone === "number") {
+    const victim = state.players[opp].characters[link.targetZone];
+    const openZ = state.players[seat].characters.findIndex((c) => c === null);
+    if (!victim || openZ === -1) {
+      addLog(state, seat, `Shintenshin no Jutsu: Kein gültiges Ziel oder keine freie Charakterzone.`, "info");
+    } else {
+      state.players[opp].characters[link.targetZone] = null;
+      victim.cannotDirectAttack = true;
+      victim.cannotPayHp = true;
+      victim.abilityDisabled = true;
+      victim.summonedTurn = state.turnNumber;
+      victim.notes = victim.notes ? `${victim.notes}, Shintenshin` : "Shintenshin";
+      state.players[seat].characters[openZ] = victim;
+      addLog(
+        state,
+        seat,
+        `🧠 Shintenshin no Jutsu: ${state.players[seat].name} übernimmt ${getCard(victim.cardId).name} in Zone ${openZ + 1}! (Keine direkten Angriffe, keine HP-Zahlung, Fähigkeit deaktiviert)`,
+        "action"
+      );
+    }
+  } else if (name === "Menschenmarionette") {
+    const oppGrave = state.players[opp].graveyard.filter((g) => {
+      const def = getCharacterCard(g.cardId);
+      return def !== null && def.hp <= 90;
+    });
+    if (oppGrave.length === 0) {
+      addLog(state, seat, `Menschenmarionette: Kein Charakter mit ≤ 90 HP im gegnerischen Friedhof.`, "info");
+    } else {
+      setChoice(state, {
+        seat,
+        title: "🧵 Menschenmarionette (Sasori)",
+        subtitle: "Wähle einen gegnerischen Friedhof-Charakter (≤ 90 HP) für deine Spielfeldseite:",
+        cardId: itemDef.id,
+        kind: "MENSCHENMARIONETTE_PICK",
+        options: oppGrave.map((g) => {
+          const d = getCharacterCard(g.cardId)!;
+          return { id: g.instanceId, label: d.name, description: `${d.attribute} • ${d.hp} HP`, cardId: d.id };
+        }),
+        context: { oppSeat: opp },
+      });
+    }
+  } else if (name === "Jutsu des Tausches") {
+    const narutoMove = [...state.chain].reverse().find((cl) => {
+      if (cl.sourceKind !== "move" || cl.negated) return false;
+      if (cl.targetSeat !== undefined && typeof cl.targetZone === "number") {
+        const tc = state.players[cl.targetSeat].characters[cl.targetZone];
+        return tc !== null && getEffectiveAnime(tc) === "Naruto";
+      }
+      return false;
+    });
+    if (narutoMove) {
+      narutoMove.negated = true;
+      addLog(state, seat, `🪵 Jutsu des Tausches verhindert Move "${narutoMove.label}" gegen deinen Naruto-Charakter!`, "chain");
+    } else {
+      addLog(state, seat, `Jutsu des Tausches: Kein aktiver Move gegen einen Naruto-Charakter in der Kette.`, "info");
+    }
+  } else if (name === "Death Note") {
+    if (link.targetSeat !== undefined && typeof link.targetZone === "number" && state.players[link.targetSeat].characters[link.targetZone]) {
+      destroyCharacter(state, link.targetSeat, link.targetZone, "Death Note", rng);
+      state.players[seat].cannotSummonThisTurn = true;
+      addLog(state, seat, `Death Note: Du darfst diesen Zug keine weiteren Charaktere ausspielen.`, "info");
+    } else if (hasActivePerma(state, seat, "Shinigamiaugen")) {
+      const oppHandChars = state.players[opp].handM.filter((c) => getCharacterCard(c.cardId) !== null);
+      if (oppHandChars.length === 0) {
+        addLog(state, seat, `Death Note (Shinigamiaugen): Gegner hat keine Charaktere auf der Hand.`, "info");
+      } else {
+        setChoice(state, {
+          seat,
+          title: "📓 Death Note (Shinigamiaugen)",
+          subtitle: "Wähle einen gegnerischen Charakter direkt von der Hand zum Zerstören:",
+          cardId: itemDef.id,
+          kind: "SHINIGAMIAUGEN_DEATHNOTE",
+          options: oppHandChars.map((c) => {
+            const d = getCharacterCard(c.cardId)!;
+            return { id: c.instanceId, label: d.name, description: `${d.attribute} • ${d.hp} HP (Hand)`, cardId: d.id };
+          }),
+          context: { oppSeat: opp },
+        });
+      }
+    } else {
+      addLog(state, seat, `Death Note: Kein gültiges Ziel gewählt.`, "info");
+    }
   } else if (name === "Lullaby" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
     const c = state.players[link.targetSeat].characters[link.targetZone];
     if (c) applyStatusToCharacter(state, c, "Schlaf", { expiresAfterTurn: state.turnNumber + 1 });
@@ -2031,18 +2712,43 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
         }
       }
     }
+    applyStarDressForm(state, seat, "Aquarius");
     state.pendingPhaseAdvance = "END";
-  } else if (name === "Schlüssel: Leo" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
-    applyDamageToCharacter(state, link.targetSeat, link.targetZone, 50, "Licht", false, rng, true);
-  } else if (name === "Schlüssel: Taurus" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
-    applyDamageToCharacter(state, link.targetSeat, link.targetZone, 40, "Erde", false, rng, true);
-    const iz = Math.min(2, link.targetZone);
-    if (state.players[link.targetSeat].items[iz]) {
-      destroyItemZone(state, link.targetSeat, iz, "Schlüssel: Taurus");
+  } else if (name === "Schlüssel: Leo") {
+    if (link.targetSeat !== undefined && typeof link.targetZone === "number") {
+      applyDamageToCharacter(state, link.targetSeat, link.targetZone, 50, "Licht", false, rng, true);
     }
-  } else if (name === "Schlüssel: Aries" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
-    const c = state.players[link.targetSeat].characters[link.targetZone];
-    if (c) applyStatusToCharacter(state, c, "Gesperrt", { expiresAfterTurn: state.turnNumber + 1 });
+    applyStarDressForm(state, seat, "Leo");
+  } else if (name === "Schlüssel: Taurus") {
+    if (link.targetSeat !== undefined && typeof link.targetZone === "number") {
+      applyDamageToCharacter(state, link.targetSeat, link.targetZone, 40, "Erde", false, rng, true);
+      const iz = Math.min(2, link.targetZone);
+      if (state.players[link.targetSeat].items[iz]) {
+        destroyItemZone(state, link.targetSeat, iz, "Schlüssel: Taurus");
+      }
+    }
+    applyStarDressForm(state, seat, "Taurus");
+  } else if (name === "Schlüssel: Aries") {
+    if (link.targetSeat !== undefined && typeof link.targetZone === "number") {
+      const c = state.players[link.targetSeat].characters[link.targetZone];
+      if (c) applyStatusToCharacter(state, c, "Gesperrt", { expiresAfterTurn: state.turnNumber + 1 });
+    }
+    applyStarDressForm(state, seat, "Aries");
+  } else if (name === "Schlüssel: Virgo") {
+    const targetChar =
+      link.targetSeat !== undefined && typeof link.targetZone === "number"
+        ? state.players[link.targetSeat].characters[link.targetZone]
+        : state.players[seat].characters.find((c) => c !== null && getCard(c.cardId).name === "Lucy") ?? null;
+    if (targetChar) {
+      applyStatusToCharacter(state, targetChar, "Unangreifbar", { expiresAfterTurn: state.turnNumber + 1 });
+      addLog(state, seat, `Schlüssel: Virgo macht ${getCard(targetChar.cardId).name} für 1 Runde unangreifbar!`, "action");
+    }
+    applyStarDressForm(state, seat, "Virgo");
+  } else if (name === "Schlüssel: Sagittarius") {
+    if (link.targetSeat !== undefined && typeof link.targetZone === "number") {
+      destroyItemZone(state, link.targetSeat, link.targetZone, "Schlüssel: Sagittarius");
+    }
+    applyStarDressForm(state, seat, "Sagittarius");
   } else if (name === "Schlüssel: Cancer") {
     for (const c of state.players[opp].characters) {
       if (!c) continue;
@@ -2179,6 +2885,73 @@ function resolveChain(state: GameState, rng: RngFn) {
         if (moveLink) {
           moveLink.negated = true;
           addLog(state, link.seat, `Kamui annulliert den Angriff "${moveLink.label}"!`, "chain");
+        }
+      } else if (char && card?.name === "Uravity") {
+        triggerUravityRelease(state, link.seat, rng, "Aufhebung");
+      } else if (char && card?.name === "Kyte") {
+        const roll = Math.floor(rng() * 9) + 1;
+        char.crazySlotsMultiplier = roll;
+        addLog(state, link.seat, `🎲 Crazy Slots würfelt ${roll} → Clown Roulette verursacht ${roll * 10} Schaden!`, "action");
+      } else if (char && card?.name === "Chrollo") {
+        const candidates = state.recentMoves.filter(
+          (rm) => rm.usedTurn >= char.summonedTurn && rm.sourceInstanceId !== char.instanceId
+        );
+        if (candidates.length === 0) {
+          addLog(state, link.seat, `Skill Hunter: Seit Chrollos Beschwörung wurde noch kein anderer Move benutzt.`, "info");
+        } else {
+          // Deduplicate by sourceInstanceId + moveIndex
+          const seen = new Set<string>();
+          const unique = [...candidates].reverse().filter((rm) => {
+            const k = `${rm.sourceInstanceId}:${rm.moveIndex}`;
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
+          setChoice(state, {
+            seat: link.seat,
+            title: "📖 Chrollo: Skill Hunter",
+            subtitle: "Wähle einen benutzten Move zum Stehlen & Speichern (wird beim Original gesperrt):",
+            cardId: card.id,
+            kind: "CHROLLO_STEAL_MOVE",
+            options: unique.map((rm) => ({
+              id: `${rm.sourceInstanceId}:${rm.moveIndex}`,
+              label: `${rm.cardName}: ${rm.move.name}`,
+              description: rm.move.damage ? `${rm.move.damage} DMG (${rm.attribute})` : rm.move.description || rm.move.raw,
+              cardId: rm.cardId,
+            })),
+            context: { charZone: link.charZone },
+          });
+        }
+      } else if (char && card?.name === "Hisoka") {
+        if (char.equips.length > 0) {
+          addLog(state, link.seat, `Bungee Gum: Hisoka trägt bereits ein Equip-Item.`, "info");
+        } else {
+          const oppS = otherSeat(link.seat);
+          const oppEquips: ChoiceOption[] = [];
+          state.players[oppS].characters.forEach((ec, ez) => {
+            if (!ec) return;
+            ec.equips.forEach((eq, ei) => {
+              oppEquips.push({
+                id: `${ez}:${ei}`,
+                label: `${getCard(eq.cardId).name} (von ${getCard(ec.cardId).name})`,
+                description: `Zone ${ez + 1}`,
+                cardId: eq.cardId,
+              });
+            });
+          });
+          if (oppEquips.length === 0) {
+            addLog(state, link.seat, `Bungee Gum: Gegner hat keine ausgerüsteten Equip-Items.`, "info");
+          } else {
+            setChoice(state, {
+              seat: link.seat,
+              title: "🃏 Hisoka: Bungee Gum",
+              subtitle: "Wähle ein gegnerisches Equip-Item zum Stehlen:",
+              cardId: card.id,
+              kind: "HISOKA_STEAL_EQUIP",
+              options: oppEquips,
+              context: { charZone: link.charZone, oppSeat: oppS },
+            });
+          }
         }
       } else {
         addLog(state, link.seat, `Fähigkeit "${link.label}" aufgelöst: ${link.description}`, "action");
@@ -2408,19 +3181,30 @@ export function applyAction(
       if (action.useFreeSummon) {
         if (player.freeSummonUsed) return { ok: false, error: "Gratisbeschwörung wurde diesen Zug schon genutzt." };
         const matchesChosen = charAttrs.some((a) => player.chosenAttributes.includes(a));
-        if (!matchesChosen) {
+        const akatsukiSummon =
+          !matchesChosen &&
+          hasActivePerma(state, seat, "Akatsuki-Versammlung") &&
+          (charCard.name === "Kisame" || charCard.name === "Hidan");
+        if (!matchesChosen && !akatsukiSummon) {
           return {
             ok: false,
             error: `Gratisbeschwörung nur für deine Attribute (${player.chosenAttributes.join(" / ")}) möglich.`,
           };
         }
         player.freeSummonUsed = true;
+        if (akatsukiSummon) {
+          reduceLp(state, seat, 1, `Akatsuki-Versammlung (${charCard.name})`);
+          if (state.winner !== null) return { ok: true };
+        }
       } else {
         const payments = action.hpPayments ?? [];
         let paidFromChars = 0;
         for (const p of payments) {
           const donor = player.characters[p.zoneIndex];
           if (!donor) return { ok: false, error: `Kein Charakter in Zone ${p.zoneIndex + 1} zum HP-Zahlen.` };
+          if (donor.cannotPayHp) {
+            return { ok: false, error: `Du kannst die HP von ${getCard(donor.cardId).name} nicht verringern.` };
+          }
           if (p.amount <= 0 || p.amount > donor.currentHp) {
             return { ok: false, error: `Ungültige HP-Zahlung von ${getCard(donor.cardId).name}.` };
           }
@@ -2493,6 +3277,32 @@ export function applyAction(
         `${player.name} beschwört ${charCard.name} (${charCard.attribute}, ${charCard.hp} HP) in Zone ${action.zoneIndex + 1}${action.useFreeSummon ? " [Gratis]" : " [HP-Kosten]"}.`,
         "action"
       );
+
+      recordCardPlayed(state, seat, charCard.name);
+      if (state.winner !== null) return { ok: true };
+
+      // Star Dress auto-equip prompt when Fairy Tail Lucy is summoned as your only character
+      if (
+        charCard.name === "Lucy" &&
+        charCard.anime === "Fairy Tail" &&
+        player.characters.filter(Boolean).length === 1
+      ) {
+        const starDress = player.equipDeck.find((c) => getCard(c.cardId).name === "Star Dress");
+        if (starDress) {
+          setChoice(state, {
+            seat,
+            title: "✨ Star Dress aus dem A-Deck ausrüsten?",
+            subtitle: "Lucy ist dein einziger Charakter – du kannst 'Star Dress' direkt vom Ausrüstungsdeck ausrüsten!",
+            cardId: starDress.cardId,
+            kind: "STAR_DRESS_AUTO_EQUIP",
+            options: [
+              { id: "YES", label: "⭐ Ja, Star Dress ausrüsten!", cardId: starDress.cardId },
+              { id: "NO", label: "Nein, im A-Deck lassen" },
+            ],
+            context: { charZone: action.zoneIndex, equipInstanceId: starDress.instanceId },
+          });
+        }
+      }
 
       state.prioritySeat = oppSeat;
       state.consecutivePasses = 0;
@@ -2593,6 +3403,12 @@ export function applyAction(
             expiresAfterTurn: state.turnNumber + 3, // 2 rounds = 4 turns
           });
         }
+        if (itemDef.name === "Shamshir" && !targetChar.extraMoves.some((m) => m.name === SHAMSHIR_MOVE.name)) {
+          targetChar.extraMoves.push({ ...SHAMSHIR_MOVE });
+        }
+        if (itemDef.name === "Geass" && !targetChar.extraMoves.some((m) => m.name === GEASS_MOVE.name)) {
+          targetChar.extraMoves.push({ ...GEASS_MOVE });
+        }
 
         addLog(
           state,
@@ -2600,6 +3416,8 @@ export function applyAction(
           `${player.name} rüstet ${getCard(targetChar.cardId).name} mit "${itemDef.name}" aus.`,
           "action"
         );
+        recordCardPlayed(state, seat, itemDef.name);
+        if (state.winner !== null) return { ok: true };
 
         if (itemDef.name === "Dimensionsriss") {
           setChoice(state, {
@@ -2619,7 +3437,11 @@ export function applyAction(
       }
 
       // Upfront ';' / Free-Summon replacement costs BEFORE opponent may react!
-      if (itemDef.name === "Edo Tensei" || itemDef.name === "Tor des gefallenen Engels") {
+      if (
+        itemDef.name === "Edo Tensei" ||
+        itemDef.name === "Tor des gefallenen Engels" ||
+        itemDef.name === "Menschenmarionette"
+      ) {
         if (player.freeSummonUsed) {
           return { ok: false, error: `"${itemDef.name}" benötigt deine noch ungenutzte Gratisbeschwörung.` };
         }
@@ -2649,6 +3471,9 @@ export function applyAction(
         counters: 0,
         interactedThisTurn: true,
       };
+
+      recordCardPlayed(state, seat, itemDef.name);
+      if (state.winner !== null) return { ok: true };
 
       state.chain.push({
         id: nextId(state, "chain"),
@@ -2682,7 +3507,14 @@ export function applyAction(
       if (state.prioritySeat !== seat) return { ok: false, error: "Du hast aktuell keine Priority." };
       const char = player.characters[action.charZone];
       if (!char) return { ok: false, error: "Kein Charakter in dieser Zone." };
-      if (char.abilityUsed) return { ok: false, error: "Aktive Fähigkeit wurde bereits einmal verbraucht." };
+      const card = getCharacterCard(char.cardId)!;
+      const chrolloExtraSlot =
+        card.name === "Chrollo" &&
+        char.equips.some((e) => getCard(e.cardId).name === "Lesezeichen") &&
+        char.extraMoves.length < 2;
+      if (char.abilityUsed && !chrolloExtraSlot) {
+        return { ok: false, error: "Aktive Fähigkeit wurde bereits einmal verbraucht." };
+      }
       if (isAbilityPassiveDisabled(state, char)) {
         return { ok: false, error: "Fähigkeit ist aktuell deaktiviert (z. B. Shutdown/Eraserhead)." };
       }
@@ -2694,9 +3526,10 @@ export function applyAction(
         return { ok: false, error: "Charakter ist vereist, schläft oder gesperrt." };
       }
 
-      const card = getCharacterCard(char.cardId)!;
-
       // Benötigt / Ungenutzt checks for abilities
+      if (card.name === "Hisoka" && char.equips.length > 0) {
+        return { ok: false, error: "Bungee Gum erfordert, dass Hisoka aktuell kein Equip-Item trägt." };
+      }
       if (card.name === "Yuno" && !char.equips.some((e) => getCard(e.cardId).name === "Bell")) {
         return { ok: false, error: "Spirit Dive benötigt ausgerüstete 'Bell'." };
       }
@@ -2812,8 +3645,12 @@ export function applyAction(
         return { ok: false, error: "Charakter kann keinen Move nutzen (Vereisung / Schlaf / Gesperrt)." };
       }
 
-      const move = card.moves[action.moveIndex];
+      const allMoves = getCharacterMoves(char);
+      const move = allMoves[action.moveIndex];
       if (!move) return { ok: false, error: "Ungültiger Move." };
+      if (char.lockedMoveIndices.includes(action.moveIndex)) {
+        return { ok: false, error: `Move "${move.name}" ist durch Chrollos Skill Hunter gesperrt!` };
+      }
 
       // Benötigt checks
       if (card.name === "Akame" && move.name === "Murasame" && !char.equips.some((e) => getCard(e.cardId).name === "Murasame")) {
@@ -2858,13 +3695,26 @@ export function applyAction(
         }
       }
 
+      const kuromeTargetUnstoppable =
+        card.name === "Kurome" &&
+        !isAbilityPassiveDisabled(state, char) &&
+        action.targetZone !== "DIRECT" &&
+        (state.players[action.targetSeat].characters[action.targetZone]?.currentHp ?? 999) <= 30;
+
       const unstoppable =
         move.unstoppable ||
         hasPassiveUnstoppable(state, char) ||
+        kuromeTargetUnstoppable ||
         (card.name === "Luffy" && !isAbilityPassiveDisabled(state, char));
 
       if (action.targetZone === "DIRECT") {
         if (!move.isAttack) return { ok: false, error: "Nur Angriffe können den Gegner direkt angreifen." };
+        if (
+          char.cannotDirectAttack ||
+          player.characters.some((c) => c !== null && c.cannotDirectAttack && c.summonedTurn === state.turnNumber)
+        ) {
+          return { ok: false, error: "Direkte Angriffe sind aktuell gesperrt (Shintenshin / Menschenmarionette)." };
+        }
         if (!canCharacterAttackDirect(opponent, state)) {
           return { ok: false, error: "Direkter Angriff nicht möglich – Gegner besitzt blockende Charaktere." };
         }
@@ -2889,9 +3739,11 @@ export function applyAction(
           if (move.isAttack && isCharacterUntargetable(state, action.targetSeat, targetChar) && !unstoppable) {
             return { ok: false, error: "Ziel ist Unangreifbar (benötigt Unaufhaltbar)." };
           }
-          const redirectZones = opponent.characters
-            .map((c, idx) => (c && c.equips.some((e) => getCard(e.cardId).name === "Redirect") ? idx : -1))
-            .filter((idx) => idx !== -1);
+          const redirectZones = areEquipsIgnoredInBattle(state)
+            ? []
+            : opponent.characters
+                .map((c, idx) => (c && c.equips.some((e) => getCard(e.cardId).name === "Redirect") ? idx : -1))
+                .filter((idx) => idx !== -1);
           if (move.isAttack && !unstoppable && redirectZones.length > 0 && !redirectZones.includes(action.targetZone)) {
             return { ok: false, error: "Redirect aktiv: Du musst einen mit Redirect ausgerüsteten Charakter angreifen." };
           }
@@ -3060,7 +3912,7 @@ export function applyAction(
           const maxMoves = Number(ctx.maxMoves ?? 1);
           const char = player.characters[charZone];
           const card = char ? getCharacterCard(char.cardId) : null;
-          const move = card?.moves[moveIndex];
+          const move = char ? getCharacterMoves(char)[moveIndex] : null;
           if (!char || !card || !move) return { ok: false, error: "Luffy nicht mehr auf dem Feld." };
 
           const gearMode = action.optionId === "GEAR2" ? "GEAR2" : "GEAR3";
@@ -3582,6 +4434,256 @@ export function applyAction(
           finishChainOrAdvance(state, rng);
           return { ok: true };
         }
+
+        case "STAR_DRESS_AUTO_EQUIP": {
+          if (action.optionId === "YES") {
+            const charZone = Number(ctx.charZone);
+            const equipInstanceId = String(ctx.equipInstanceId);
+            const lucy = player.characters[charZone];
+            const eqIdx = player.equipDeck.findIndex((c) => c.instanceId === equipInstanceId);
+            if (lucy && eqIdx !== -1) {
+              const [eq] = player.equipDeck.splice(eqIdx, 1);
+              player.equipDeck = shuffle(player.equipDeck, rng);
+              lucy.equips.push(eq);
+              addLog(state, seat, `⭐ Star Dress automatisch vom A-Deck auf Lucy ausgerüstet!`, "action");
+            }
+          }
+          return { ok: true };
+        }
+
+        case "CHROLLO_STEAL_MOVE": {
+          const charZone = Number(ctx.charZone);
+          const chrollo = player.characters[charZone];
+          const [sourceId, idxStr] = action.optionId.split(":");
+          const stolenIdx = Number(idxStr);
+          const rec = [...state.recentMoves]
+            .reverse()
+            .find((rm) => rm.sourceInstanceId === sourceId && rm.moveIndex === stolenIdx);
+          if (chrollo && rec) {
+            const maxSlots = chrollo.equips.some((e) => getCard(e.cardId).name === "Lesezeichen") ? 2 : 1;
+            if (chrollo.extraMoves.length >= maxSlots) {
+              // Unlock previous move if replacing
+              if (chrollo.stolenFromInstanceId) {
+                for (const p of state.players) {
+                  for (const c of p.characters) {
+                    if (c && c.instanceId === chrollo.stolenFromInstanceId) {
+                      c.lockedMoveIndices = [];
+                    }
+                  }
+                }
+              }
+              chrollo.extraMoves.shift();
+            }
+            chrollo.extraMoves.push({ ...rec.move, name: `${rec.move.name} (Skill Hunter)` });
+            chrollo.stolenFromInstanceId = sourceId;
+            // Lock move on original character if still on board
+            for (const p of state.players) {
+              for (const c of p.characters) {
+                if (c && c.instanceId === sourceId && !c.lockedMoveIndices.includes(stolenIdx)) {
+                  c.lockedMoveIndices.push(stolenIdx);
+                }
+              }
+            }
+            addLog(
+              state,
+              seat,
+              `📖 Chrollo speichert "${rec.move.name}" von ${rec.cardName} (beim Original gesperrt)!`,
+              "action"
+            );
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "GEASS_SELECT_MOVE": {
+          const victimSeat = Number(ctx.victimSeat) as PlayerSeat;
+          const victimZone = Number(ctx.victimZone);
+          const victim = state.players[victimSeat]?.characters[victimZone];
+          const chosenMoveIdx = Number(action.optionId);
+          if (!victim) {
+            finishChainOrAdvance(state, rng);
+            return { ok: true };
+          }
+          const targetOptions: ChoiceOption[] = [];
+          for (const s of [0, 1] as PlayerSeat[]) {
+            state.players[s].characters.forEach((c, z) => {
+              if (c) {
+                targetOptions.push({
+                  id: `${s}:${z}`,
+                  label: `${state.players[s].name} Z${z + 1}: ${getCard(c.cardId).name}`,
+                  description: `${c.currentHp}/${c.maxHp} HP`,
+                  cardId: c.cardId,
+                });
+              }
+            });
+          }
+          if (targetOptions.length === 0) {
+            finishChainOrAdvance(state, rng);
+            return { ok: true };
+          }
+          setChoice(state, {
+            seat,
+            title: `👁️ Geass – Ziel für ${getCard(victim.cardId).name}`,
+            subtitle: "Wähle einen beliebigen Charakter auf dem Spielfeld als Ziel:",
+            cardId: choice.cardId,
+            kind: "GEASS_SELECT_TARGET",
+            options: targetOptions,
+            context: { victimSeat, victimZone, moveIndex: chosenMoveIdx },
+          });
+          return { ok: true };
+        }
+
+        case "GEASS_SELECT_TARGET": {
+          const victimSeat = Number(ctx.victimSeat) as PlayerSeat;
+          const victimZone = Number(ctx.victimZone);
+          const moveIndex = Number(ctx.moveIndex);
+          const [tsStr, tzStr] = action.optionId.split(":");
+          const ts = Number(tsStr) as PlayerSeat;
+          const tz = Number(tzStr);
+          const victim = state.players[victimSeat]?.characters[victimZone];
+          if (victim) {
+            const vMove = getCharacterMoves(victim)[moveIndex];
+            if (vMove) {
+              addLog(
+                state,
+                seat,
+                `👁️ Geass zwingt ${getCard(victim.cardId).name} dazu, "${vMove.name}" auszuführen!`,
+                "combat"
+              );
+              resolveMoveLink(
+                state,
+                {
+                  id: nextId(state, "geass"),
+                  seat: victimSeat,
+                  sourceKind: "move",
+                  instanceId: victim.instanceId,
+                  cardId: victim.cardId,
+                  cardName: getCard(victim.cardId).name,
+                  label: `Geass: ${vMove.name}`,
+                  description: vMove.raw,
+                  charZone: victimZone,
+                  moveIndex,
+                  targetSeat: ts,
+                  targetZone: tz,
+                  negated: false,
+                  destroyed: false,
+                },
+                rng
+              );
+            }
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "KOPFGELD_TARGET": {
+          const ts = Number(ctx.targetSeat) as PlayerSeat;
+          const tz = Number(action.optionId);
+          const ch = state.players[ts]?.characters[tz];
+          if (ch) {
+            ch.bountyMarked = true;
+            addLog(state, ts, `💰 Kopfgeldmarke auf ${getCard(ch.cardId).name} gelegt!`, "action");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "BEFREIUNGSSCHLAG_TRIGGER": {
+          if (action.optionId === "YES") {
+            const charZone = Number(ctx.charZone);
+            const ch = player.characters[charZone];
+            if (ch) {
+              const eqIdx = ch.equips.findIndex((e) => getCard(e.cardId).name === "Befreiungsschlag");
+              if (eqIdx !== -1) {
+                const [eq] = ch.equips.splice(eqIdx, 1);
+                state.players[eq.owner].graveyard.push(eq);
+                ch.movedThisTurn = false;
+                ch.movesUsedThisTurn = Math.max(0, ch.movesUsedThisTurn - 1);
+                addLog(state, seat, `⚡ Befreiungsschlag auf Friedhof gelegt – ${getCard(ch.cardId).name} darf direkt erneut angreifen!`, "combat");
+              }
+            }
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "VERSCHROTTEN_TARGET": {
+          if (action.optionId !== "SKIP") {
+            const ts = Number(ctx.targetSeat) as PlayerSeat;
+            const iz = Number(action.optionId);
+            destroyItemZone(state, ts, iz, "Verschrotten");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "HISOKA_STEAL_EQUIP": {
+          const charZone = Number(ctx.charZone);
+          const oppS = Number(ctx.oppSeat) as PlayerSeat;
+          const [ezStr, eiStr] = action.optionId.split(":");
+          const ez = Number(ezStr);
+          const ei = Number(eiStr);
+          const hisoka = player.characters[charZone];
+          const enemyChar = state.players[oppS]?.characters[ez];
+          if (hisoka && enemyChar && enemyChar.equips[ei]) {
+            const [stolen] = enemyChar.equips.splice(ei, 1);
+            const eqName = getCard(stolen.cardId).name;
+            // Transfer dynamic equip moves if Shamshir or Geass
+            if (eqName === "Shamshir") {
+              enemyChar.extraMoves = enemyChar.extraMoves.filter((m) => m.name !== SHAMSHIR_MOVE.name);
+              if (!hisoka.extraMoves.some((m) => m.name === SHAMSHIR_MOVE.name)) hisoka.extraMoves.push({ ...SHAMSHIR_MOVE });
+            }
+            if (eqName === "Geass") {
+              enemyChar.extraMoves = enemyChar.extraMoves.filter((m) => m.name !== GEASS_MOVE.name);
+              if (!hisoka.extraMoves.some((m) => m.name === GEASS_MOVE.name)) hisoka.extraMoves.push({ ...GEASS_MOVE });
+            }
+            hisoka.equips.push(stolen);
+            addLog(state, seat, `🃏 Bungee Gum: Hisoka stiehlt "${eqName}" von ${getCard(enemyChar.cardId).name}!`, "action");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "MENSCHENMARIONETTE_PICK": {
+          const oppS = Number(ctx.oppSeat) as PlayerSeat;
+          const oppP = state.players[oppS];
+          const idx = oppP.graveyard.findIndex((c) => c.instanceId === action.optionId);
+          const openZ = player.characters.findIndex((c) => c === null);
+          if (idx !== -1 && openZ !== -1) {
+            const [found] = oppP.graveyard.splice(idx, 1);
+            const puppet = createBoardCharacter(found, state.turnNumber, "Menschenmarionette");
+            puppet.cannotDirectAttack = true;
+            puppet.cannotPayHp = true;
+            player.characters[openZ] = puppet;
+            addLog(
+              state,
+              seat,
+              `🧵 Menschenmarionette beschwört "${getCard(found.cardId).name}" vom gegnerischen Friedhof in Zone ${openZ + 1}!`,
+              "action"
+            );
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "SHINIGAMIAUGEN_DEATHNOTE": {
+          const oppS = Number(ctx.oppSeat) as PlayerSeat;
+          const oppP = state.players[oppS];
+          const idx = oppP.handM.findIndex((c) => c.instanceId === action.optionId);
+          if (idx !== -1) {
+            const [killed] = oppP.handM.splice(idx, 1);
+            state.players[killed.owner].graveyard.push(killed);
+            player.cannotSummonThisTurn = true;
+            addLog(
+              state,
+              seat,
+              `📓 Death Note (Shinigamiaugen) zerstört "${getCard(killed.cardId).name}" direkt auf der gegnerischen Hand!`,
+              "combat"
+            );
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
       }
     }
 
@@ -3990,6 +5092,7 @@ export function getClientView(state: GameState, viewerSeat: PlayerSeat): ClientG
       items: p.items,
       graveyard: p.graveyard,
       playedCardNamesThisTurn: p.playedCardNamesThisTurn,
+      playedCardNamesAllGame: p.playedCardNamesAllGame,
       freeSummonUsed: p.freeSummonUsed,
       hpAllowanceRemaining: p.hpAllowanceRemaining,
       cannotDrawMainThisTurn: p.cannotDrawMainThisTurn,

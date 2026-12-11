@@ -177,6 +177,25 @@ export interface TimedCharEffect {
   sourceInstanceId?: string;
 }
 
+export type StarDressForm =
+  | "Aquarius"
+  | "Taurus"
+  | "Virgo"
+  | "Sagittarius"
+  | "Leo"
+  | "Aries";
+
+export interface RecordedMove {
+  cardId: string;
+  cardName: string;
+  moveIndex: number;
+  move: CharacterMove;
+  attribute: Attribute;
+  sourceInstanceId: string;
+  sourceSeat: PlayerSeat;
+  usedTurn: number;
+}
+
 export interface BoardCharacter {
   instanceId: string;
   cardId: string;
@@ -194,6 +213,20 @@ export interface BoardCharacter {
   lockedByInstanceId: string | null;
   kurapikaAttribute: Attribute | null;
   gonChargedTurn: number | null;
+  starDressForm: StarDressForm | null;
+  extraMoves: CharacterMove[];
+  lockedMoveIndices: number[];
+  stolenFromInstanceId: string | null;
+  geassUsedTargets: string[];
+  hidanLastAttackedId: string | null;
+  cursedByHidanId: string | null;
+  uravityTouchedTurn: number | null;
+  damageTakenThisRound: number;
+  damageTakenLastRound: number;
+  crazySlotsMultiplier: number | null;
+  bountyMarked: boolean;
+  cannotDirectAttack: boolean;
+  cannotPayHp: boolean;
   abilityUsed: boolean;
   abilityDisabled: boolean;
   abilityDisabledUntilTurn: number | null;
@@ -284,6 +317,10 @@ export interface PlayerState {
   items: (BoardItem | null)[]; // 3 zones
   graveyard: CardInstance[];
   playedCardNamesThisTurn: string[];
+  playedCardNamesAllGame: string[];
+  kuromeKilledLastRound: CardInstance[];
+  kuromeKilledThisRound: CardInstance[];
+  roterFadenMillUsedTurn: number;
   freeSummonUsed: boolean;
   hpAllowanceRemaining: number;
   cannotDrawMainThisTurn: boolean;
@@ -333,7 +370,17 @@ export interface PendingChoice {
     | "SACRIFICE_OWN_CHAR"
     | "OBSERVATIONSHAKI_ORDER"
     | "AUGE_UM_AUGE_DISCARD"
-    | "LUCY_KEY_COST";
+    | "LUCY_KEY_COST"
+    | "STAR_DRESS_AUTO_EQUIP"
+    | "CHROLLO_STEAL_MOVE"
+    | "GEASS_SELECT_MOVE"
+    | "GEASS_SELECT_TARGET"
+    | "KOPFGELD_TARGET"
+    | "BEFREIUNGSSCHLAG_TRIGGER"
+    | "VERSCHROTTEN_TARGET"
+    | "HISOKA_STEAL_EQUIP"
+    | "MENSCHENMARIONETTE_PICK"
+    | "SHINIGAMIAUGEN_DEATHNOTE";
   options: ChoiceOption[];
   allowTextInput?: boolean;
   context?: Record<string, unknown>;
@@ -365,6 +412,7 @@ export interface GameState {
   matchScore: [number, number];
   bestOf: 1 | 3;
   lastLoserSeat: PlayerSeat | null;
+  recentMoves: RecordedMove[];
   peek: PeekState | null;
   pendingChoice: PendingChoice | null;
   log: BattleLogEntry[];
@@ -392,6 +440,7 @@ export interface PlayerPublicView {
   items: (BoardItem | null)[];
   graveyard: CardInstance[];
   playedCardNamesThisTurn: string[];
+  playedCardNamesAllGame: string[];
   freeSummonUsed: boolean;
   hpAllowanceRemaining: number;
   cannotDrawMainThisTurn: boolean;
