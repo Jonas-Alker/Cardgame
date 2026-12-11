@@ -13,6 +13,8 @@ import {
   Swords,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ALL_CARDS, validateDeck } from "../../shared/cards";
@@ -28,6 +30,7 @@ import {
   setServerOrigin,
   type UpdateCheckResult,
 } from "../lib/api";
+import { isSoundEnabled, playSound, setSoundEnabled } from "../lib/sound";
 
 interface LobbyViewProps {
   authUser: string | null;
@@ -70,6 +73,7 @@ export function LobbyView({
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
 
   async function runUpdateCheck(silent = false) {
     setUpdateChecking(true);
@@ -143,12 +147,27 @@ export function LobbyView({
                   </div>
                 </div>
               </div>
-              <button
-                onClick={onLogout}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" /> Abmelden
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !soundOn;
+                    setSoundOn(next);
+                    setSoundEnabled(next);
+                    if (next) playSound("uiClick");
+                  }}
+                  title={soundOn ? "Ton stummschalten" : "Ton einschalten"}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                >
+                  {soundOn ? <Volume2 className="h-3.5 w-3.5 text-sky-300" /> : <VolumeX className="h-3.5 w-3.5 text-slate-500" />}
+                </button>
+                <button
+                  onClick={onLogout}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" /> Abmelden
+                </button>
+              </div>
             </>
           ) : (
             <>
@@ -156,6 +175,19 @@ export function LobbyView({
                 <strong className="text-amber-300">Gast-Modus:</strong> Decks werden nur lokal in diesem Browser gespeichert. Erstelle ein Konto für private Cloud-Decks!
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !soundOn;
+                    setSoundOn(next);
+                    setSoundEnabled(next);
+                    if (next) playSound("uiClick");
+                  }}
+                  title={soundOn ? "Ton stummschalten" : "Ton einschalten"}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                >
+                  {soundOn ? <Volume2 className="h-3.5 w-3.5 text-sky-300" /> : <VolumeX className="h-3.5 w-3.5 text-slate-500" />}
+                </button>
                 <button
                   onClick={() => onOpenAuth("login")}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"

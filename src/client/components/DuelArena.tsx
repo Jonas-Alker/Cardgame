@@ -13,6 +13,8 @@ import {
   Shield,
   Sparkles,
   Swords,
+  Volume2,
+  VolumeX,
   Wrench,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
@@ -33,6 +35,13 @@ import {
 } from "../../shared/types";
 import { ATTRIBUTE_STYLE, ITEM_STYLE, statusBadgeClass } from "../lib/theme";
 import { shareRoomUrl } from "../lib/api";
+import {
+  getSoundVolume,
+  isSoundEnabled,
+  playSound,
+  setSoundEnabled,
+  setSoundVolume,
+} from "../lib/sound";
 import { CardDetailPanel, CardTile } from "./CardVisual";
 
 interface DuelArenaProps {
@@ -103,6 +112,8 @@ export function DuelArena({
   const [choiceTextInput, setChoiceTextInput] = useState("");
   const [showSandboxBar, setShowSandboxBar] = useState(false);
   const [autoPass, setAutoPass] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
+  const [soundVol, setSoundVol] = useState(() => getSoundVolume());
   const [draggingCard, setDraggingCard] = useState<{
     instanceId: string;
     cardId: string;
@@ -150,6 +161,89 @@ export function DuelArena({
     }, 180);
     return () => window.clearTimeout(t);
   }, [autoPass, hasPriority, needsMyDraw, isMyTurn, view.chain.length, view.consecutivePasses, view.pendingChoice, view.winner, view.seq, onAction]);
+
+  // Automatic Web Audio SFX synced to game events (works for both own & opponent actions!)
+  const prevLogLenRef = useRef<number>(view.log.length);
+  const prevPhaseRef = useRef(view.phase);
+  const prevWinnerRef = useRef(view.winner);
+  const prevChoiceIdRef = useRef<string | null>(view.pendingChoice?.id ?? null);
+  const prevPriorityRef = useRef(view.prioritySeat);
+
+  useEffect(() => {
+    // 1. Victory / Defeat fanfare
+    if (view.winner !== null && prevWinnerRef.current === null) {
+      playSound(view.winner === mySeat ? "victory" : "defeat");
+      prevWinnerRef.current = view.winner;
+      prevLogLenRef.current = view.log.length;
+      prevPhaseRef.current = view.phase;
+      return;
+    }
+    prevWinnerRef.current = view.winner;
+
+    // 2. Inspect new battle log entries to pick the most impactful sound
+    let playedEventSound = false;
+    if (view.log.length > prevLogLenRef.current) {
+      const fresh = view.log.slice(prevLogLenRef.current);
+      const joined = fresh.map((e) => e.message).join(" | ");
+      if (joined.includes("verliert") && joined.includes("LP")) {
+        playSound("lpLoss");
+        playedEventSound = true;
+      } else if (joined.includes("wurde zerstört") || joined.includes("zerstört")) {
+        playSound("destroy");
+        playedEventSound = true;
+      } else if (joined.includes("erleidet") || joined.includes("⚔️")) {
+        playSound("attackHit");
+        playedEventSound = true;
+      } else if (joined.includes("Kettenglied")) {
+        playSound("chainLink", Math.max(1, view.chain.length));
+        playedEventSound = true;
+      } else if (joined.includes("rüstet")) {
+        playSound("equip");
+        playedEventSound = true;
+      } else if (joined.includes("beschwört")) {
+        playSound("summon");
+        playedEventSound = true;
+      } else if (joined.includes("heilt") || joined.includes("geheilt") || joined.includes("Schild")) {
+        playSound("heal");
+        playedEventSound = true;
+      } else if (joined.includes("würfelt") || joined.includes("Münze") || joined.includes("Münzwurf")) {
+        playSound("diceCoin");
+        playedEventSound = true;
+      } else if (joined.includes("zieht") || joined.includes("gezogen") || joined.includes("Mulligan")) {
+        playSound("cardDraw");
+        playedEventSound = true;
+      } else if (joined.includes("aktiviert")) {
+        playSound("itemPlay");
+        playedEventSound = true;
+      }
+    }
+    prevLogLenRef.current = view.log.length;
+
+    // 3. Interactive choice modal opened
+    const curChoiceId = view.pendingChoice?.id ?? null;
+    if (curChoiceId && curChoiceId !== prevChoiceIdRef.current) {
+      playSound("choiceOpen");
+      playedEventSound = true;
+    }
+    prevChoiceIdRef.current = curChoiceId;
+
+    // 4. Phase transition or priority shift to me
+    if (!playedEventSound && view.phase !== prevPhaseRef.current) {
+      if (view.phase === "MAIN" || view.phase === "BATTLE" || view.phase === "END" || view.phase === "DRAW") {
+        playSound(view.prioritySeat === mySeat ? "yourTurn" : "phaseChange");
+      }
+    } else if (!playedEventSound && view.prioritySeat === mySeat && prevPriorityRef.current !== mySeat && view.mode === "online") {
+      playSound("yourTurn");
+    }
+    prevPhaseRef.current = view.phase;
+    prevPriorityRef.current = view.prioritySeat;
+  }, [view.log, view.phase, view.winner, view.pendingChoice?.id, view.prioritySeat, view.chain.length, view.mode, mySeat]);
+
+  useEffect(() => {
+    if (error || uiHint) {
+      playSound("error");
+    }
+  }, [error, uiHint]);
 
   function copyRoomLink() {
     const shareUrl = shareRoomUrl(view.roomCode);
@@ -237,6 +331,7 @@ export function DuelArena({
     }
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", inst.instanceId);
+    playSound("cardPickup");
     setInspectedCardId(inst.cardId);
     setSelectedBoardChar(null);
     setDraggingCard({
@@ -808,6 +903,36 @@ export function DuelArena({
 
         {/* Right quick tools */}
         <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundOn;
+                setSoundOn(next);
+                setSoundEnabled(next);
+                if (next) playSound("uiClick");
+              }}
+              title={soundOn ? "Ton stummschalten" : "Ton einschalten"}
+              className="text-slate-200 hover:text-white cursor-pointer"
+            >
+              {soundOn ? <Volume2 className="h-3.5 w-3.5 text-sky-300" /> : <VolumeX className="h-3.5 w-3.5 text-slate-500" />}
+            </button>
+            {soundOn && (
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(soundVol * 100)}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  setSoundVol(v);
+                  setSoundVolume(v);
+                }}
+                aria-label="Lautstärke"
+                className="hidden sm:block w-14 accent-sky-400 cursor-pointer"
+              />
+            )}
+          </div>
           <button
             onClick={onOpenRuleset}
             title="Regelwerk, Glossar & Banlist nachschlagen"
