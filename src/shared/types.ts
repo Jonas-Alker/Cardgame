@@ -192,6 +192,8 @@ export interface BoardCharacter {
   incurableStatuses: StatusEffect[];
   statusExpiries: Partial<Record<StatusEffect, number>>;
   lockedByInstanceId: string | null;
+  kurapikaAttribute: Attribute | null;
+  gonChargedTurn: number | null;
   abilityUsed: boolean;
   abilityDisabled: boolean;
   abilityDisabledUntilTurn: number | null;
@@ -242,6 +244,8 @@ export interface ChainLink {
   moveIndex?: number;
   targetSeat?: PlayerSeat;
   targetZone?: number | "DIRECT";
+  gearMode?: "GEAR2" | "GEAR3";
+  jajankenMode?: "STEIN" | "PAPIER" | "SCHERE";
   negated: boolean;
   destroyed: boolean;
 }
@@ -295,6 +299,53 @@ export interface PlayerState {
   handRevealedToOpponent: boolean;
 }
 
+export interface ChoiceOption {
+  id: string;
+  label: string;
+  description?: string;
+  cardId?: string;
+}
+
+export interface PendingChoice {
+  id: string;
+  seat: PlayerSeat;
+  title: string;
+  subtitle: string;
+  cardId: string;
+  kind:
+    | "ZEITSPRUNG"
+    | "ZEITSPRUNG_HEAL_TARGET"
+    | "LUFFY_GEAR"
+    | "GON_JAJANKEN"
+    | "GON_PAPIER_TARGET"
+    | "UMWANDLUNG_ATTR"
+    | "DIMENSIONSRISS_ANIME"
+    | "KURAPIKA_ATTR"
+    | "HAENDLER_MODE"
+    | "GAMBLER_GUESS_1"
+    | "GAMBLER_CONTINUE"
+    | "GAMBLER_GUESS_2"
+    | "KAKEGURUI_GUESS"
+    | "KAKEGURUI_OPP_ATTR"
+    | "WISH_NAME_CARD"
+    | "DECK_SEARCH"
+    | "GRAVE_SUMMON"
+    | "SACRIFICE_OWN_CHAR"
+    | "OBSERVATIONSHAKI_ORDER"
+    | "AUGE_UM_AUGE_DISCARD"
+    | "LUCY_KEY_COST";
+  options: ChoiceOption[];
+  allowTextInput?: boolean;
+  context?: Record<string, unknown>;
+}
+
+export interface PendingChoiceSummary {
+  id: string;
+  seat: PlayerSeat;
+  title: string;
+  cardId: string;
+}
+
 export interface GameState {
   roomCode: string;
   mode: "online" | "hotseat";
@@ -315,6 +366,7 @@ export interface GameState {
   bestOf: 1 | 3;
   lastLoserSeat: PlayerSeat | null;
   peek: PeekState | null;
+  pendingChoice: PendingChoice | null;
   log: BattleLogEntry[];
   seq: number;
 }
@@ -374,6 +426,8 @@ export interface ClientGameView {
   matchScore: [number, number];
   bestOf: 1 | 3;
   peek: PeekState | null;
+  pendingChoice: PendingChoice | null; // full options only for choosing seat
+  pendingChoiceWaiting: PendingChoiceSummary | null; // shown to opponent while waiting
   log: BattleLogEntry[];
   seq: number;
 }
@@ -416,6 +470,7 @@ export type GameAction =
       targetZone: number | "DIRECT";
     }
   | { type: "DISCARD_END_PHASE"; instanceId: string }
+  | { type: "RESOLVE_CHOICE"; choiceId: string; optionId: string; textInput?: string }
   | { type: "START_REMATCH" }
   // Hybrid Sandbox Actions (for complex edge-case cards)
   | { type: "SANDBOX_ADJUST_HP"; targetSeat: PlayerSeat; charZone: number; delta: number }

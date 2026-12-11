@@ -16,7 +16,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { getCard, getCharacterCard, getItemCard } from "../../shared/cards";
+import { ALL_CARDS, getCard, getCharacterCard, getItemCard } from "../../shared/cards";
 import { canCharacterAttackDirect, isItemQuickNow } from "../../shared/engine";
 import {
   ALL_ATTRIBUTES,
@@ -100,6 +100,7 @@ export function DuelArena({
   const [deckSearchTab, setDeckSearchTab] = useState<"M" | "A" | "G0" | "G1">("M");
   const [deckSearchQuery, setDeckSearchQuery] = useState("");
   const [annihilateName, setAnnihilateName] = useState("");
+  const [choiceTextInput, setChoiceTextInput] = useState("");
   const [showSandboxBar, setShowSandboxBar] = useState(false);
 
   const selectedCharObj: BoardCharacter | null = selectedBoardChar
@@ -795,6 +796,101 @@ export function DuelArena({
                 >
                   Zur Lobby
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* PENDING CHOICE WAITING BANNER (opponent choosing) */}
+          {view.pendingChoiceWaiting && (
+            <div className="rounded-xl border border-amber-500/60 bg-amber-950/40 px-4 py-2.5 text-xs font-bold text-amber-200 flex items-center justify-between">
+              <span>
+                ⏳ {view.players[view.pendingChoiceWaiting.seat].name} trifft eine Auswahl für „{view.pendingChoiceWaiting.title}“...
+              </span>
+              {view.mode === "hotseat" && (
+                <button
+                  onClick={() => onSwitchHotseatSeat(view.pendingChoiceWaiting!.seat)}
+                  className="rounded-lg bg-amber-600 px-3 py-1 text-white cursor-pointer"
+                >
+                  Zu {view.players[view.pendingChoiceWaiting.seat].name} wechseln
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* INTERACTIVE CHOICE MODAL (Zeitsprung, Luffy Gear, Gon Jajanken, Gambler, Wish, Deck-Suche, Kosten) */}
+          {view.pendingChoice && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+              <div className="w-full max-w-xl rounded-2xl border border-indigo-500/60 bg-slate-900 p-5 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
+                <div className="border-b border-slate-800 pb-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400">
+                    Karten-Auswahl erforderlich
+                  </div>
+                  <h3 className="text-lg font-black text-white mt-0.5">{view.pendingChoice.title}</h3>
+                  <p className="mt-1 text-xs text-slate-300 leading-relaxed">{view.pendingChoice.subtitle}</p>
+                </div>
+
+                {view.pendingChoice.allowTextInput ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!choiceTextInput.trim()) return;
+                      onAction({
+                        type: "RESOLVE_CHOICE",
+                        choiceId: view.pendingChoice!.id,
+                        optionId: choiceTextInput.trim(),
+                        textInput: choiceTextInput.trim(),
+                      });
+                      setChoiceTextInput("");
+                    }}
+                    className="space-y-3"
+                  >
+                    <input
+                      type="text"
+                      list="all-card-names-list"
+                      value={choiceTextInput}
+                      onChange={(e) => setChoiceTextInput(e.target.value)}
+                      placeholder="Exakten Kartennamen eingeben (z. B. Natsu, Zeitsprung)..."
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                      autoFocus
+                    />
+                    <datalist id="all-card-names-list">
+                      {ALL_CARDS.map((c) => (
+                        <option key={c.id} value={c.name} />
+                      ))}
+                    </datalist>
+                    <button
+                      type="submit"
+                      disabled={!choiceTextInput.trim()}
+                      className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white hover:bg-indigo-500 disabled:opacity-40 cursor-pointer"
+                    >
+                      ✓ Karte nennen &amp; ziehen
+                    </button>
+                  </form>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2 overflow-y-auto pr-1">
+                    {view.pendingChoice.options.map((opt) => (
+                      <button
+                        key={opt.id}
+                        onMouseEnter={() => {
+                          if (opt.cardId) setInspectedCardId(opt.cardId);
+                        }}
+                        onClick={() =>
+                          onAction({
+                            type: "RESOLVE_CHOICE",
+                            choiceId: view.pendingChoice!.id,
+                            optionId: opt.id,
+                          })
+                        }
+                        className="rounded-xl border border-slate-700 bg-slate-950/90 p-3 text-left transition hover:border-indigo-400 hover:bg-indigo-950/40 cursor-pointer"
+                      >
+                        <div className="text-sm font-bold text-white">{opt.label}</div>
+                        {opt.description && (
+                          <div className="mt-0.5 text-[11px] text-slate-400">{opt.description}</div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -181,9 +181,17 @@ describe("Core Ruleset & Hybrid Engine", () => {
       applyAction(state, 1, {
         type: "USE_MOVE",
         charZone: 0,
-        moveIndex: 0, // Gum-Gum Pistole 30
+        moveIndex: 0, // Gum-Gum Pistole 30 -> triggers Gear Switch choice!
         targetSeat: 0,
         targetZone: "DIRECT",
+      }).ok
+    ).toBe(true);
+    expect(state.pendingChoice?.kind).toBe("LUFFY_GEAR");
+    expect(
+      applyAction(state, 1, {
+        type: "RESOLVE_CHOICE",
+        choiceId: state.pendingChoice!.id,
+        optionId: "GEAR2",
       }).ok
     ).toBe(true);
     // Both pass chain -> resolves direct attack (-1 LP)
@@ -223,6 +231,8 @@ describe("Core Ruleset & Hybrid Engine", () => {
       incurableStatuses: [],
       statusExpiries: {},
       lockedByInstanceId: null,
+      kurapikaAttribute: null,
+      gonChargedTurn: null,
       abilityUsed: false,
       abilityDisabled: false,
       abilityDisabledUntilTurn: null,
@@ -314,6 +324,8 @@ describe("Paket A: Timers, Equip Restrictions, Benötigt, AOE & Turn Locks", () 
       incurableStatuses: [],
       statusExpiries: {},
       lockedByInstanceId: null,
+      kurapikaAttribute: null,
+      gonChargedTurn: null,
       abilityUsed: false,
       abilityDisabled: false,
       abilityDisabledUntilTurn: null,
@@ -525,5 +537,195 @@ describe("Paket A: Timers, Equip Restrictions, Benötigt, AOE & Turn Locks", () 
     applyAction(state, 1, { type: "PASS_PRIORITY" });
     applyAction(state, 0, { type: "PASS_PRIORITY" });
     expect(state.players[1].characters[0]?.currentHp).toBe(10);
+  });
+});
+
+describe("Paket B: Interactive Choices, Deck/Grave Searches & Semicolon Costs", () => {
+  function placeCharB(state: GameState, seat: 0 | 1, zone: number, name: string) {
+    const def = CARD_BY_NAME.get(name.toLowerCase())!;
+    if (def.kind !== "character") throw new Error("not char");
+    state.players[seat].characters[zone] = {
+      instanceId: `cb-${seat}-${zone}-${name}`,
+      cardId: def.id,
+      owner: seat,
+      currentHp: def.hp,
+      maxHp: def.hp,
+      shields: 0,
+      counters: 0,
+      samehadaCounters: 0,
+      orakelHits: 0,
+      poisonTurns: 0,
+      statuses: [],
+      incurableStatuses: [],
+      statusExpiries: {},
+      lockedByInstanceId: null,
+      kurapikaAttribute: null,
+      gonChargedTurn: null,
+      abilityUsed: false,
+      abilityDisabled: false,
+      abilityDisabledUntilTurn: null,
+      magicAttacksBlockedUntilTurn: null,
+      movesUsedThisTurn: 0,
+      movedThisTurn: false,
+      interactedThisTurn: false,
+      summonedTurn: state.turnNumber,
+      equips: [],
+      extraAttributes: [],
+      overrideAnime: null,
+      bonusDamage: 0,
+      timedEffects: [],
+      notes: "",
+    };
+  }
+
+  it("opens Zeitsprung choice modal on resolution and hides private options from opponent", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    const zeit = CARD_BY_NAME.get("zeitsprung")!;
+    state.players[0].handM.push({ instanceId: "z1", cardId: zeit.id, owner: 0 });
+    const prevHandLen = state.players[0].handM.length - 1;
+
+    expect(applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "z1", fromHand: "M" }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    expect(state.pendingChoice?.kind).toBe("ZEITSPRUNG");
+    const oppView = getClientView(state, 1);
+    expect(oppView.pendingChoice).toBeNull();
+    expect(oppView.pendingChoiceWaiting?.title).toContain("Zeitsprung");
+
+    // Choose DRAW -> draws 1 M-Deck card
+    expect(
+      applyAction(state, 0, {
+        type: "RESOLVE_CHOICE",
+        choiceId: state.pendingChoice!.id,
+        optionId: "DRAW",
+      }).ok
+    ).toBe(true);
+    expect(state.pendingChoice).toBeNull();
+    expect(state.players[0].handM.length).toBe(prevHandLen + 1);
+  });
+
+  it("triggers Luffy Gear Switch modal (Gear 3 adds +10 DMG)", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    placeCharB(state, 0, 0, "Luffy");
+    placeCharB(state, 1, 0, "Natsu"); // 90 HP
+
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // Declare Gum-Gum Pistole (30 dmg) -> opens Gear Switch modal
+    expect(
+      applyAction(state, 0, {
+        type: "USE_MOVE",
+        charZone: 0,
+        moveIndex: 0,
+        targetSeat: 1,
+        targetZone: 0,
+      }).ok
+    ).toBe(true);
+    expect(state.pendingChoice?.kind).toBe("LUFFY_GEAR");
+
+    // Choose Gear 3 (+10 dmg -> 40 total!)
+    expect(
+      applyAction(state, 0, {
+        type: "RESOLVE_CHOICE",
+        choiceId: state.pendingChoice!.id,
+        optionId: "GEAR3",
+      }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.currentHp).toBe(50);
+  });
+
+  it("pays Gray Iced Shell ';' cost immediately before opponent reacts", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    placeCharB(state, 0, 0, "Gray");
+    placeCharB(state, 1, 0, "Natsu"); // Feuer (normally immune to Vereisung, but Iced Shell bypasses!)
+
+    expect(
+      applyAction(state, 0, {
+        type: "ACTIVATE_ABILITY",
+        charZone: 0,
+        targetSeat: 1,
+        targetZone: 0,
+      }).ok
+    ).toBe(true);
+
+    // Gray is ALREADY destroyed BEFORE opponent even reacts!
+    expect(state.players[0].characters[0]).toBeNull();
+    expect(state.prioritySeat).toBe(1);
+
+    // Resolve chain -> Natsu is incurably frozen despite being Feuer!
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.statuses).toContain("Vereisung");
+    expect(state.players[1].characters[0]?.incurableStatuses).toContain("Vereisung");
+  });
+
+  it("runs multi-step Gambler coin flips (double or nothing -> 3 cards)", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    const gambler = CARD_BY_NAME.get("gambler")!;
+    state.players[0].handM.push({ instanceId: "gamb1", cardId: gambler.id, owner: 0 });
+    const startHand = state.players[0].handM.length - 1;
+
+    applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "gamb1", fromHand: "M" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    // fixedRng(0.2) < 0.5 => "Kopf"
+    expect(state.pendingChoice?.kind).toBe("GAMBLER_GUESS_1");
+    applyAction(
+      state,
+      0,
+      { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "Kopf" },
+      fixedRng(0.2)
+    );
+    expect(state.pendingChoice?.kind).toBe("GAMBLER_CONTINUE");
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "DOUBLE" });
+    expect(state.pendingChoice?.kind).toBe("GAMBLER_GUESS_2");
+    applyAction(
+      state,
+      0,
+      { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "Kopf" },
+      fixedRng(0.2)
+    );
+    expect(state.players[0].handM.length).toBe(startHand + 3);
+  });
+
+  it("runs Edo Tensei graveyard summon replacing Free Summon", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    const naruto = CARD_BY_NAME.get("naruto")!;
+    const edo = CARD_BY_NAME.get("edo tensei")!;
+    state.players[0].graveyard.push({ instanceId: "grave-naruto", cardId: naruto.id, owner: 0 });
+    state.players[0].handM.push({ instanceId: "edo1", cardId: edo.id, owner: 0 });
+
+    expect(applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "edo1", fromHand: "M" }).ok).toBe(true);
+    // Free summon consumed immediately!
+    expect(state.players[0].freeSummonUsed).toBe(true);
+
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("GRAVE_SUMMON");
+
+    expect(
+      applyAction(state, 0, {
+        type: "RESOLVE_CHOICE",
+        choiceId: state.pendingChoice!.id,
+        optionId: "grave-naruto",
+      }).ok
+    ).toBe(true);
+    expect(state.players[0].characters[0]?.cardId).toBe(naruto.id);
   });
 });

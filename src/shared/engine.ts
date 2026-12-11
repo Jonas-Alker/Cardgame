@@ -1,4 +1,4 @@
-import { getCard, getCharacterCard, getItemCard, validateDeck } from "./cards";
+import { ALL_ANIMES, getCard, getCharacterCard, getItemCard, validateDeck } from "./cards";
 import {
   ALL_ATTRIBUTES,
   MAGIC_ATTRIBUTES,
@@ -8,12 +8,14 @@ import {
   type BoardCharacter,
   type CardInstance,
   type ChainLink,
+  type ChoiceOption,
   type ClientGameView,
   type DeckList,
   type DeckType,
   type GameAction,
   type GameState,
   type ItemCard,
+  type PendingChoice,
   type PlayerPublicView,
   type PlayerSeat,
   type PlayerState,
@@ -117,6 +119,8 @@ function createBoardCharacter(inst: CardInstance, turnNumber: number, note = "")
     incurableStatuses: [],
     statusExpiries: {},
     lockedByInstanceId: null,
+    kurapikaAttribute: null,
+    gonChargedTurn: null,
     abilityUsed: false,
     abilityDisabled: false,
     abilityDisabledUntilTurn: null,
@@ -159,6 +163,7 @@ export function createInitialGameState(
     bestOf,
     lastLoserSeat: null,
     peek: null,
+    pendingChoice: null,
     log: [],
     seq: 0,
   };
@@ -780,6 +785,7 @@ export function startMatch(state: GameState, rng: RngFn = defaultRng): { ok: boo
   state.consecutivePasses = 0;
   state.pendingPhaseAdvance = null;
   state.peek = null;
+  state.pendingChoice = null;
 
   for (const seat of [0, 1] as PlayerSeat[]) {
     const p = state.players[seat];
@@ -1060,6 +1066,71 @@ function enterEndPhase(state: GameState, rng: RngFn) {
   }
 }
 
+function setChoice(state: GameState, choice: Omit<PendingChoice, "id">) {
+  state.pendingChoice = {
+    ...choice,
+    id: nextId(state, "choice"),
+  };
+}
+
+function openDeckSearchChoice(
+  state: GameState,
+  seat: PlayerSeat,
+  cardId: string,
+  deck: DeckType | "BOTH",
+  title: string,
+  subtitle: string,
+  filterFn: (inst: CardInstance) => boolean,
+  destination: "hand" | "field" | "field_no_attack" | "hand_or_lp_summon",
+  extraContext: Record<string, unknown> = {}
+): boolean {
+  const player = state.players[seat];
+  const pool: { inst: CardInstance; fromDeck: DeckType }[] = [];
+  if (deck === "M" || deck === "BOTH") {
+    for (const c of player.mainDeck) if (filterFn(c)) pool.push({ inst: c, fromDeck: "M" });
+  }
+  if (deck === "A" || deck === "BOTH") {
+    for (const c of player.equipDeck) if (filterFn(c)) pool.push({ inst: c, fromDeck: "A" });
+  }
+  if (pool.length === 0) {
+    addLog(state, seat, `${title}: Keine passende Karte im Deck gefunden.`, "info");
+    return false;
+  }
+  // Deduplicate display by cardId while keeping one concrete instanceId per cardId
+  const seenCardIds = new Set<string>();
+  const options: ChoiceOption[] = [];
+  for (const { inst, fromDeck } of pool) {
+    if (seenCardIds.has(inst.cardId)) continue;
+    seenCardIds.add(inst.cardId);
+    const def = getCard(inst.cardId);
+    options.push({
+      id: `${fromDeck}:${inst.instanceId}`,
+      label: def.name,
+      description:
+        def.kind === "character" ? `${def.attribute} • ${def.hp} HP • ${def.anime}` : `${def.itemType}-Item`,
+      cardId: def.id,
+    });
+    if (destination === "hand_or_lp_summon" && def.kind === "character" && def.name !== "Yami") {
+      options.push({
+        id: `LP_SUMMON:${fromDeck}:${inst.instanceId}`,
+        label: `${def.name} (1 LP → Direkt aufs Feld!)`,
+        description: `Yami-Bonus: 1 LP zahlen & sofort beschwören`,
+        cardId: def.id,
+      });
+    }
+  }
+  setChoice(state, {
+    seat,
+    title,
+    subtitle,
+    cardId,
+    kind: "DECK_SEARCH",
+    options,
+    context: { destination, ...extraContext },
+  });
+  return true;
+}
+
 function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
   const attackerPlayer = state.players[link.seat];
   const charZone = link.charZone!;
@@ -1101,6 +1172,133 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     const targetChar = state.players[targetSeat].characters[targetZone];
 
     // Special utility moves
+    if (card.name === "Gon" && move.name === "Jajanken" && link.jajankenMode === "PAPIER") {
+      const oppItems = state.players[otherSeat(link.seat)].items
+        .map((it, iz) => (it ? { it, iz } : null))
+        .filter((x): x is { it: NonNullable<typeof x>["it"]; iz: number } => x !== null);
+      if (oppItems.length === 0) {
+        addLog(state, link.seat, `Jajanken (Papier): Gegner hat keine Items in seinen Item-Zonen.`, "action");
+      } else {
+        setChoice(state, {
+          seat: link.seat,
+          title: "Jajanken: Papier",
+          subtitle: "Wähle ein gegnerisches Item zum Zerstören:",
+          cardId: card.id,
+          kind: "GON_PAPIER_TARGET",
+          options: oppItems.map(({ it, iz }) => ({
+            id: String(iz),
+            label: `Zone ${iz + 1}: ${getCard(it.cardId).name}`,
+            description: `${it.itemType}-Item`,
+            cardId: it.cardId,
+          })),
+          context: { targetSeat: otherSeat(link.seat) },
+        });
+      }
+      return;
+    }
+    if (card.name === "Kurapika" && move.name === "Schwur und Vertrag") {
+      if (char.kurapikaAttribute) {
+        // Already chose attribute on first use -> mill 1 from both decks & lock all enemy chars of that attr!
+        const mMill = attackerPlayer.mainDeck.shift();
+        const aMill = attackerPlayer.equipDeck.shift();
+        if (mMill) attackerPlayer.graveyard.push(mMill);
+        if (aMill) attackerPlayer.graveyard.push(aMill);
+        const oppP = state.players[otherSeat(link.seat)];
+        for (const c of oppP.characters) {
+          if (c && getEffectiveAttributes(c).includes(char.kurapikaAttribute)) {
+            applyStatusToCharacter(state, c, "Gesperrt", { expiresAfterTurn: state.turnNumber + 1 });
+          }
+        }
+        addLog(
+          state,
+          link.seat,
+          `Schwur und Vertrag (${char.kurapikaAttribute}): 1 Karte von beiden Decks gemillt, alle gegnerischen ${char.kurapikaAttribute}-Charaktere für 1 Runde gesperrt!`,
+          "combat"
+        );
+      } else {
+        setChoice(state, {
+          seat: link.seat,
+          title: "Kurapika: Schwur und Vertrag",
+          subtitle: "Wähle das Attribut, gegen das Schwur und Vertrag wirkt (millt je 1 Karte von beiden Decks):",
+          cardId: card.id,
+          kind: "KURAPIKA_ATTR",
+          options: ALL_ATTRIBUTES.map((a) => ({ id: a, label: a })),
+          context: { charZone },
+        });
+      }
+      return;
+    }
+    if (card.name === "Sekke" && move.name === "Sekke Shooting Star") {
+      const top3 = attackerPlayer.mainDeck.slice(0, 3);
+      const valid = top3.filter((c) => {
+        const def = getCharacterCard(c.cardId);
+        if (!def) return false;
+        return [def.attribute, ...def.secondaryAttributes].some((a) =>
+          attackerPlayer.chosenAttributes.includes(a)
+        );
+      });
+      if (valid.length === 0) {
+        // Put top 3 to bottom
+        const moved = attackerPlayer.mainDeck.splice(0, top3.length);
+        attackerPlayer.mainDeck.push(...moved);
+        addLog(state, link.seat, `Sekke Shooting Star: Kein Charakter deiner Attribute unter den obersten 3 Karten.`, "info");
+      } else {
+        setChoice(state, {
+          seat: link.seat,
+          title: "Sekke Shooting Star",
+          subtitle: "Wähle einen Charakter deiner Attribute aus den obersten 3 Karten zum Beschwören (darf diesen Zug nicht angreifen):",
+          cardId: card.id,
+          kind: "DECK_SEARCH",
+          options: [
+            ...valid.map((inst) => {
+              const d = getCharacterCard(inst.cardId)!;
+              return {
+                id: `M:${inst.instanceId}`,
+                label: d.name,
+                description: `${d.attribute} • ${d.hp} HP`,
+                cardId: d.id,
+              };
+            }),
+            { id: "SKIP", label: "Keinen beschwören", description: "Alle 3 Karten unter das Deck legen" },
+          ],
+          context: { destination: "field_no_attack", sekkeTopIds: top3.map((c) => c.instanceId) },
+        });
+      }
+      return;
+    }
+    if (card.name === "Takemichi" && move.name === "Kraft tanken") {
+      bounceCharacter(state, link.seat, charZone);
+      const refIdx = attackerPlayer.equipDeck.findIndex((c) => getCard(c.cardId).name === "Refill");
+      if (refIdx !== -1 && attackerPlayer.handA.length < 3) {
+        const [ref] = attackerPlayer.equipDeck.splice(refIdx, 1);
+        attackerPlayer.equipDeck = shuffle(attackerPlayer.equipDeck, rng);
+        attackerPlayer.handA.push(ref);
+        addLog(state, link.seat, `Kraft tanken: Takemichi gebounct & "Refill" aus dem A-Deck auf die Hand genommen!`, "action");
+      } else {
+        addLog(state, link.seat, `Kraft tanken: Takemichi gebounct (kein "Refill" im A-Deck oder A-Hand voll).`, "action");
+      }
+      return;
+    }
+    if (card.name === "Kisame" && move.name === "Explodierende Wasserschockwelle") {
+      const meerIdx = attackerPlayer.mainDeck.findIndex((c) => getCard(c.cardId).name === "Meer");
+      const openItemZone = attackerPlayer.items.findIndex((z) => z === null);
+      if (meerIdx !== -1 && openItemZone !== -1) {
+        const [meer] = attackerPlayer.mainDeck.splice(meerIdx, 1);
+        attackerPlayer.mainDeck = shuffle(attackerPlayer.mainDeck, rng);
+        attackerPlayer.items[openItemZone] = {
+          instanceId: meer.instanceId,
+          cardId: meer.cardId,
+          owner: meer.owner,
+          itemType: "Perma",
+          counters: 0,
+          interactedThisTurn: true,
+        };
+        addLog(state, link.seat, `Explodierende Wasserschockwelle: "Meer" direkt vom Deck ausgespielt!`, "action");
+      } else {
+        addLog(state, link.seat, `Explodierende Wasserschockwelle: Kein "Meer" im Deck oder keine freie Item-Zone.`, "info");
+      }
+      return;
+    }
     if (card.name === "Noelle" && move.name.includes("Nest")) {
       const hasValkyrie = char.timedEffects.some((e) => e.kind === "VALKYRIE_DRESS");
       const shieldVal = hasValkyrie ? 20 : 10;
@@ -1199,6 +1397,9 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
 
   // Compute damage
   let baseDmg = move.damage ?? 0;
+  if (link.jajankenMode === "STEIN") baseDmg = 70;
+  if (link.jajankenMode === "SCHERE") baseDmg = 20;
+  if (link.gearMode === "GEAR3") baseDmg += 10;
   if (move.damageFormula) {
     const f = move.damageFormula.toLowerCase();
     if (f.includes("schwert")) {
@@ -1269,7 +1470,11 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     baseDmg = Math.max(0, baseDmg - 10);
   }
 
-  const unstoppable = move.unstoppable || hasPassiveUnstoppable(state, char);
+  const unstoppable =
+    move.unstoppable ||
+    link.gearMode === "GEAR2" ||
+    link.jajankenMode === "SCHERE" ||
+    hasPassiveUnstoppable(state, char);
 
   // Collect targets (supports AOE 1, 2, 3, 4!)
   const targets: { seat: PlayerSeat; zone: number; isAoeSplash: boolean }[] = [];
@@ -1445,7 +1650,227 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
   const opp = otherSeat(seat);
   const name = itemDef.name;
 
-  if (name === "Das Herz der Karten") {
+  if (name === "Zeitsprung") {
+    setChoice(state, {
+      seat,
+      title: "Zeitsprung (Julius Novachrono)",
+      subtitle: "Wähle einen Effekt:",
+      cardId: itemDef.id,
+      kind: "ZEITSPRUNG",
+      options: [
+        { id: "DRAW", label: "🃏 1 Karte ziehen", description: "Ziehe 1 Karte vom M-Deck" },
+        { id: "HEAL", label: "💚 50 HP heilen", description: "Heile einen Charakter auf dem Spielfeld um 50 HP" },
+      ],
+    });
+  } else if (name === "Umwandlung" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
+    const c = state.players[link.targetSeat].characters[link.targetZone];
+    if (c) {
+      setChoice(state, {
+        seat,
+        title: `Umwandlung → ${getCard(c.cardId).name}`,
+        subtitle: "Wähle das neue Attribut für 1 Zug:",
+        cardId: itemDef.id,
+        kind: "UMWANDLUNG_ATTR",
+        options: ALL_ATTRIBUTES.map((a) => ({ id: a, label: a })),
+        context: { targetSeat: link.targetSeat, targetZone: link.targetZone },
+      });
+    }
+  } else if (name === "Händler der Unterwelt") {
+    setChoice(state, {
+      seat,
+      title: "Händler der Unterwelt",
+      subtitle: "Wähle deinen Tausch:",
+      cardId: itemDef.id,
+      kind: "HAENDLER_MODE",
+      options: [
+        { id: "M_TO_A", label: "2 M-Deck millen → 1 A-Deck ziehen", description: "2 oberste M-Karten auf Friedhof, 1 A-Karte ziehen" },
+        { id: "A_TO_M", label: "2 A-Deck millen → 1 M-Deck ziehen", description: "2 oberste A-Karten auf Friedhof, 1 M-Karte ziehen" },
+      ],
+    });
+  } else if (name === "Gambler") {
+    setChoice(state, {
+      seat,
+      title: "Gambler (Sora/Shiro) – 1. Münzwurf",
+      subtitle: "Sage das Münzergebnis voraus:",
+      cardId: itemDef.id,
+      kind: "GAMBLER_GUESS_1",
+      options: [
+        { id: "Kopf", label: "🪙 Kopf" },
+        { id: "Zahl", label: "🪙 Zahl" },
+      ],
+    });
+  } else if (name === "Kakegurui") {
+    setChoice(state, {
+      seat,
+      title: "Kakegurui (Yumeko) – Münzwurf",
+      subtitle: "Richtig = Charakter deiner Attribute vom Deck ausspielen; Falsch = Gegner zerstört alle deine Charaktere eines deiner Attribute!",
+      cardId: itemDef.id,
+      kind: "KAKEGURUI_GUESS",
+      options: [
+        { id: "Kopf", label: "🪙 Kopf" },
+        { id: "Zahl", label: "🪙 Zahl" },
+      ],
+    });
+  } else if (name === "Wish") {
+    setChoice(state, {
+      seat,
+      title: "Wish (Alluka)",
+      subtitle: "Nenne den Namen einer Karte (danach wird die oberste M-Deck-Karte gezogen):",
+      cardId: itemDef.id,
+      kind: "WISH_NAME_CARD",
+      options: [],
+      allowTextInput: true,
+    });
+  } else if (name === "Observationshaki") {
+    const topOwn = state.players[seat].mainDeck[0];
+    if (topOwn) {
+      const topDef = getCard(topOwn.cardId);
+      setChoice(state, {
+        seat,
+        title: `Observationshaki (Dein M-Deck)`,
+        subtitle: `Oberste Karte ist "${topDef.name}". Wo soll sie hin?`,
+        cardId: itemDef.id,
+        kind: "OBSERVATIONSHAKI_ORDER",
+        options: [
+          { id: "TOP", label: "⬆️ Oben auf dem Deck lassen", cardId: topDef.id },
+          { id: "BOTTOM", label: "⬇️ Unter das Deck legen", cardId: topDef.id },
+        ],
+        context: { targetSeat: seat, checkOppNext: hasAnimeCharacter(state.players[seat], "One Piece") },
+      });
+    }
+  } else if (name === "Kunst der Explosion") {
+    const ownChars = state.players[seat].characters
+      .map((c, z) => (c ? { c, z } : null))
+      .filter((x): x is { c: BoardCharacter; z: number } => x !== null);
+    if (ownChars.length > 0) {
+      setChoice(state, {
+        seat,
+        title: "Kunst der Explosion (Deidara)",
+        subtitle: "Wähle einen deiner Charaktere zum Zerstören (verursacht danach 30 Flächenschaden 4):",
+        cardId: itemDef.id,
+        kind: "SACRIFICE_OWN_CHAR",
+        options: ownChars.map(({ c, z }) => ({
+          id: String(z),
+          label: `Zone ${z + 1}: ${getCard(c.cardId).name}`,
+          description: `${c.currentHp}/${c.maxHp} HP`,
+          cardId: c.cardId,
+        })),
+        context: { explosionDmg: 30 },
+      });
+    }
+  } else if (name === "Handel mit dem Shinigami") {
+    const ownsEyes = hasActivePerma(state, seat, "Shinigamiaugen");
+    const targetCardName = ownsEyes ? "Death Note" : "Shinigamiaugen";
+    openDeckSearchChoice(
+      state,
+      seat,
+      itemDef.id,
+      "M",
+      "Handel mit dem Shinigami",
+      `Wähle "${targetCardName}" aus deinem M-Deck:`,
+      (inst) => getCard(inst.cardId).name === targetCardName,
+      "hand"
+    );
+  } else if (name === "Edo Tensei") {
+    const narutoGrave = state.players[seat].graveyard.filter((g) => {
+      const def = getCharacterCard(g.cardId);
+      return def !== null && def.anime === "Naruto";
+    });
+    if (narutoGrave.length === 0) {
+      addLog(state, seat, `Edo Tensei: Kein Naruto-Charakter im Friedhof.`, "info");
+    } else {
+      setChoice(state, {
+        seat,
+        title: "Edo Tensei",
+        subtitle: "Wähle einen Naruto-Charakter aus deinem Friedhof zum Ausspielen:",
+        cardId: itemDef.id,
+        kind: "GRAVE_SUMMON",
+        options: narutoGrave.map((g) => {
+          const d = getCharacterCard(g.cardId)!;
+          return { id: g.instanceId, label: d.name, description: `${d.attribute} • ${d.hp} HP`, cardId: d.id };
+        }),
+      });
+    }
+  } else if (name === "Tor des gefallenen Engels") {
+    const chosen = state.players[seat].chosenAttributes;
+    openDeckSearchChoice(
+      state,
+      seat,
+      itemDef.id,
+      "M",
+      "Tor des gefallenen Engels",
+      `Wähle einen Charakter deiner Attribute (${chosen.join(" / ")}) zum Ausspielen vom Deck:`,
+      (inst) => {
+        const d = getCharacterCard(inst.cardId);
+        return d !== null && [d.attribute, ...d.secondaryAttributes].some((a) => chosen.includes(a));
+      },
+      "field"
+    );
+  } else if (name === "Komm in meinen Orden!") {
+    const hasYami = state.players[seat].characters.some(
+      (c) => c !== null && getCard(c.cardId).name === "Yami"
+    );
+    openDeckSearchChoice(
+      state,
+      seat,
+      itemDef.id,
+      "M",
+      "Komm in meinen Orden!",
+      hasYami
+        ? "Wähle einen Black-Clover-Charakter auf die Hand – oder zahle 1 LP zum direkten Ausspielen (Yami-Bonus):"
+        : "Wähle einen Black-Clover-Charakter aus deinem M-Deck auf die Hand:",
+      (inst) => {
+        const d = getCharacterCard(inst.cardId);
+        return d !== null && d.anime === "Black Clover";
+      },
+      hasYami ? "hand_or_lp_summon" : "hand"
+    );
+  } else if (name === "Haifischbecken") {
+    if (!hasActivePerma(state, "ANY", "Meer")) {
+      addLog(state, seat, `Haifischbecken: "Meer" ist nicht aktiv.`, "info");
+    } else {
+      openDeckSearchChoice(
+        state,
+        seat,
+        itemDef.id,
+        "BOTH",
+        "Haifischbecken",
+        'Wähle "Kisame" (M-Deck) oder "Samehada" (A-Deck):',
+        (inst) => {
+          const n = getCard(inst.cardId).name;
+          return n === "Kisame" || n === "Samehada";
+        },
+        "hand"
+      );
+    }
+  } else if (name === "Auge um Auge") {
+    const eyeCards = ["Amaterasu", "Sasuke", "Neji Hyuga", "Shinigamiaugen", "Geass", "Kakashi"];
+    const handOptions: ChoiceOption[] = [];
+    for (const c of state.players[seat].handM) {
+      const n = getCard(c.cardId).name;
+      if (eyeCards.includes(n)) {
+        handOptions.push({ id: `M:${c.instanceId}`, label: `${n} abwerfen`, cardId: c.cardId });
+      }
+    }
+    for (const c of state.players[seat].handA) {
+      const n = getCard(c.cardId).name;
+      if (eyeCards.includes(n)) {
+        handOptions.push({ id: `A:${c.instanceId}`, label: `${n} abwerfen`, cardId: c.cardId });
+      }
+    }
+    if (handOptions.length === 0) {
+      addLog(state, seat, `Auge um Auge: Keine der genannten Karten auf der Hand.`, "info");
+    } else {
+      setChoice(state, {
+        seat,
+        title: "Auge um Auge",
+        subtitle: "Wähle eine passende Karte von deiner Hand zum Abwerfen:",
+        cardId: itemDef.id,
+        kind: "AUGE_UM_AUGE_DISCARD",
+        options: handOptions,
+      });
+    }
+  } else if (name === "Das Herz der Karten") {
     drawFromDeck(state, seat, "M");
     drawFromDeck(state, seat, "M");
     state.players[seat].cannotDrawMainThisTurn = true;
@@ -1642,13 +2067,32 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
   }
 }
 
+function finishChainOrAdvance(state: GameState, rng: RngFn) {
+  if (state.pendingChoice !== null || state.winner !== null) return;
+  if (state.chain.length > 0) {
+    resolveChain(state, rng);
+    return;
+  }
+  state.consecutivePasses = 0;
+  if (state.pendingPhaseAdvance === "END") {
+    enterEndPhase(state, rng);
+  } else if (state.phase === "DRAW" && state.pendingPhaseAdvance === "MAIN") {
+    enterMainPhase(state);
+  } else if (state.phase === "END") {
+    state.activeSeat = otherSeat(state.activeSeat);
+    enterDrawPhase(state, rng);
+  } else {
+    state.prioritySeat = state.activeSeat;
+  }
+}
+
 function resolveChain(state: GameState, rng: RngFn) {
   if (state.chain.length === 0) return;
   addLog(state, "SYSTEM", `⛓️ Kette wird rückwärts aufgelöst (${state.chain.length} Glied(er))...`, "chain");
 
   while (state.chain.length > 0) {
+    if (state.pendingChoice !== null || state.winner !== null) return;
     const link = state.chain.pop()!;
-    if (state.winner !== null) break;
 
     if (link.negated || link.destroyed) {
       addLog(
@@ -1666,11 +2110,25 @@ function resolveChain(state: GameState, rng: RngFn) {
       resolveItemLink(state, link, rng);
     } else if (link.sourceKind === "ability") {
       const char = link.charZone !== undefined ? state.players[link.seat].characters[link.charZone] : null;
-      const card = char ? getCharacterCard(char.cardId) : null;
-      if (char && card?.name === "Gray" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
-        destroyCharacter(state, link.seat, link.charZone!, "Iced Shell Kosten", rng, true);
+      const card = getCharacterCard(link.cardId);
+      // Gray Iced Shell: Gray was ALREADY destroyed as ';' cost upon activation!
+      if (card?.name === "Gray" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
         const target = state.players[link.targetSeat].characters[link.targetZone];
         if (target) applyStatusToCharacter(state, target, "Vereisung", { incurable: true, bypassImmunity: true });
+        addLog(state, link.seat, `Iced Shell vereist das Ziel unheilbar (auch gegen Eis/Feuer)!`, "combat");
+      } else if (card?.name === "Lucy") {
+        const oppS = otherSeat(link.seat);
+        let destroyedAny = false;
+        for (let z = 0; z < 4; z++) {
+          if (state.players[oppS].characters[z]) {
+            if (destroyCharacter(state, oppS, z, "Stellargeistkönig", rng)) destroyedAny = true;
+          }
+        }
+        if (destroyedAny) {
+          state.players[link.seat].keysLockedUntilTurn = state.turnNumber + 1;
+        }
+        state.players[link.seat].cannotAttackThisTurn = true;
+        addLog(state, link.seat, `Stellargeistkönig zerstört alle gegnerischen Charaktere! (Schlüssel 1 Runde gesperrt, kein Angriff)`, "combat");
       } else if (char && card?.name === "Noelle") {
         char.timedEffects.push({ kind: "VALKYRIE_DRESS", expiresAfterTurn: state.turnNumber + 3 });
         addLog(state, link.seat, `Valkyrie Dress aktiv für 2 Runden (+10 DMG, Nest hält +10 DMG mehr auf)!`, "action");
@@ -1726,21 +2184,11 @@ function resolveChain(state: GameState, rng: RngFn) {
         addLog(state, link.seat, `Fähigkeit "${link.label}" aufgelöst: ${link.description}`, "action");
       }
     }
+
+    if (state.pendingChoice !== null || state.winner !== null) return;
   }
 
-  state.consecutivePasses = 0;
-  if (state.winner !== null) return;
-
-  if (state.pendingPhaseAdvance === "END") {
-    enterEndPhase(state, rng);
-  } else if (state.phase === "DRAW" && state.pendingPhaseAdvance === "MAIN") {
-    enterMainPhase(state);
-  } else if (state.phase === "END") {
-    state.activeSeat = otherSeat(state.activeSeat);
-    enterDrawPhase(state, rng);
-  } else {
-    state.prioritySeat = state.activeSeat;
-  }
+  finishChainOrAdvance(state, rng);
 }
 
 export function applyAction(
@@ -1749,6 +2197,14 @@ export function applyAction(
   action: GameAction,
   rng: RngFn = defaultRng
 ): { ok: boolean; error?: string } {
+  if (
+    state.pendingChoice !== null &&
+    action.type !== "RESOLVE_CHOICE" &&
+    !action.type.startsWith("SANDBOX_")
+  ) {
+    return { ok: false, error: `Offene Auswahl erforderlich: ${state.pendingChoice.title}` };
+  }
+
   const player = state.players[seat];
   const oppSeat = otherSeat(seat);
   const opponent = state.players[oppSeat];
@@ -2144,9 +2600,34 @@ export function applyAction(
           `${player.name} rüstet ${getCard(targetChar.cardId).name} mit "${itemDef.name}" aus.`,
           "action"
         );
+
+        if (itemDef.name === "Dimensionsriss") {
+          setChoice(state, {
+            seat,
+            title: `Dimensionsriss → ${getCard(targetChar.cardId).name}`,
+            subtitle: "Wähle den neuen Anime für diesen Charakter:",
+            cardId: itemDef.id,
+            kind: "DIMENSIONSRISS_ANIME",
+            options: ALL_ANIMES.map((anime) => ({ id: anime, label: anime })),
+            context: { targetSeat: seat, targetZone: action.equipTargetZone },
+          });
+        }
+
         state.prioritySeat = oppSeat;
         state.consecutivePasses = 0;
         return { ok: true };
+      }
+
+      // Upfront ';' / Free-Summon replacement costs BEFORE opponent may react!
+      if (itemDef.name === "Edo Tensei" || itemDef.name === "Tor des gefallenen Engels") {
+        if (player.freeSummonUsed) {
+          return { ok: false, error: `"${itemDef.name}" benötigt deine noch ungenutzte Gratisbeschwörung.` };
+        }
+        player.freeSummonUsed = true;
+      }
+      if (itemDef.name === "Handel mit dem Shinigami") {
+        reduceLp(state, seat, 1, "Handel mit dem Shinigami (Kosten)");
+        if (state.winner !== null) return { ok: true };
       }
 
       let zone = action.itemZone;
@@ -2227,10 +2708,45 @@ export function applyAction(
           return { ok: false, error: "Franky hat keine Zähler mehr für Coup de Vent." };
         }
       }
+      if (card.name === "Lucy") {
+        const playedKey = player.playedCardNamesThisTurn.some((n) => n.startsWith("Schlüssel:"));
+        if (playedKey) {
+          return { ok: false, error: "Stellargeistkönig erfordert ungenutzte Schlüssel in diesem Zug." };
+        }
+        const keyCards = [
+          ...player.handM.filter((c) => getCard(c.cardId).name.startsWith("Schlüssel:")).map((c) => ({ c, from: "M" as DeckType })),
+          ...player.handA.filter((c) => getCard(c.cardId).name.startsWith("Schlüssel:")).map((c) => ({ c, from: "A" as DeckType })),
+        ];
+        if (keyCards.length === 0) {
+          return { ok: false, error: "Stellargeistkönig benötigt mindestens 1 'Schlüssel'-Karte auf der Hand als Kosten." };
+        }
+        setChoice(state, {
+          seat,
+          title: "Lucy: Stellargeistkönig (Kosten)",
+          subtitle: "Wähle 1 Schlüssel-Karte von deiner Hand zum Abwerfen & Vernichten:",
+          cardId: card.id,
+          kind: "LUCY_KEY_COST",
+          options: keyCards.map(({ c, from }) => ({
+            id: `${from}:${c.instanceId}`,
+            label: `${getCard(c.cardId).name} vernichten`,
+            cardId: c.cardId,
+          })),
+          context: { charZone: action.charZone },
+        });
+        return { ok: true };
+      }
 
-      char.abilityUsed = true;
-      char.interactedThisTurn = true;
-      player.interactedAnyThisTurn = true;
+      // Gray Iced Shell: ';' cost -> destroy Gray IMMEDIATELY before opponent reacts!
+      if (card.name === "Gray") {
+        char.abilityUsed = true;
+        char.interactedThisTurn = true;
+        player.interactedAnyThisTurn = true;
+        destroyCharacter(state, seat, action.charZone, "Iced Shell (; Kosten)", rng, true);
+      } else {
+        char.abilityUsed = true;
+        char.interactedThisTurn = true;
+        player.interactedAnyThisTurn = true;
+      }
 
       state.chain.push({
         id: nextId(state, "chain"),
@@ -2342,7 +2858,10 @@ export function applyAction(
         }
       }
 
-      const unstoppable = move.unstoppable || hasPassiveUnstoppable(state, char);
+      const unstoppable =
+        move.unstoppable ||
+        hasPassiveUnstoppable(state, char) ||
+        (card.name === "Luffy" && !isAbilityPassiveDisabled(state, char));
 
       if (action.targetZone === "DIRECT") {
         if (!move.isAttack) return { ok: false, error: "Nur Angriffe können den Gegner direkt angreifen." };
@@ -2377,6 +2896,62 @@ export function applyAction(
             return { ok: false, error: "Redirect aktiv: Du musst einen mit Redirect ausgerüsteten Charakter angreifen." };
           }
         }
+      }
+
+      // Interactive Move Choices BEFORE pushing onto Chain (Luffy Gear Switch, Gon Jajanken!)
+      if (card.name === "Luffy" && !isAbilityPassiveDisabled(state, char)) {
+        setChoice(state, {
+          seat,
+          title: `Luffy: Gear Switch (${move.name})`,
+          subtitle: "Entscheide dich beim Ansagen zwischen Gear 2 und Gear 3:",
+          cardId: card.id,
+          kind: "LUFFY_GEAR",
+          options: [
+            { id: "GEAR2", label: "💨 Gear 2 (Unaufhaltbar)", description: "Angriff ist unaufhaltbar" },
+            { id: "GEAR3", label: "💥 Gear 3 (+10 Schaden)", description: "Erhöht den Schaden dieses Moves um +10" },
+          ],
+          context: {
+            charZone: action.charZone,
+            moveIndex: action.moveIndex,
+            targetSeat: action.targetSeat,
+            targetZone: action.targetZone,
+            maxMoves,
+          },
+        });
+        return { ok: true };
+      }
+
+      if (card.name === "Gon" && move.name === "Jajanken") {
+        const isCharged = char.gonChargedTurn !== null && state.turnNumber > char.gonChargedTurn;
+        const canNenOverload = !char.abilityUsed && char.summonedTurn < state.turnNumber && !isAbilityPassiveDisabled(state, char);
+        const options: ChoiceOption[] = [];
+        if (isCharged) {
+          options.push({ id: "STEIN_FIRE", label: "🪨 Stein (70 DMG – aufgeladen!)", description: "Verursacht 70 Schaden" });
+        } else {
+          options.push({ id: "STEIN_CHARGE", label: "🪨 Stein aufladen (1 Runde)", description: "Nächsten Zug bereit für 70 DMG" });
+          if (canNenOverload) {
+            options.push({ id: "STEIN_OVERLOAD", label: "⚡ Nen Overload → Stein sofort (70 DMG)", description: "Verbraucht aktive Fähigkeit (1x)" });
+          }
+        }
+        options.push({ id: "PAPIER", label: "📄 Papier (Item zerstören)", description: "Zerstöre ein gegnerisches Item" });
+        options.push({ id: "SCHERE", label: "✂️ Schere (20 DMG, Unaufhaltbar)", description: "Unaufhaltbarer Angriff für 20 Schaden" });
+
+        setChoice(state, {
+          seat,
+          title: "Gon: Jajanken",
+          subtitle: "Wähle Stein, Papier oder Schere:",
+          cardId: card.id,
+          kind: "GON_JAJANKEN",
+          options,
+          context: {
+            charZone: action.charZone,
+            moveIndex: action.moveIndex,
+            targetSeat: action.targetSeat,
+            targetZone: action.targetZone,
+            maxMoves,
+          },
+        });
+        return { ok: true };
       }
 
       char.movesUsedThisTurn += 1;
@@ -2418,6 +2993,596 @@ export function applyAction(
       state.prioritySeat = oppSeat;
       state.consecutivePasses = 0;
       return { ok: true };
+    }
+
+    case "RESOLVE_CHOICE": {
+      const choice = state.pendingChoice;
+      if (!choice) return { ok: false, error: "Keine offene Auswahl vorhanden." };
+      if (choice.id !== action.choiceId) return { ok: false, error: "Veraltete Auswahl-ID." };
+      if (choice.seat !== seat) return { ok: false, error: "Der andere Spieler muss diese Auswahl treffen." };
+
+      state.pendingChoice = null;
+      const ctx = choice.context ?? {};
+
+      switch (choice.kind) {
+        case "ZEITSPRUNG": {
+          if (action.optionId === "DRAW") {
+            drawFromDeck(state, seat, "M");
+            addLog(state, seat, `Zeitsprung: 1 Karte vom M-Deck gezogen.`, "action");
+          } else {
+            const allChars: ChoiceOption[] = [];
+            for (const s of [0, 1] as PlayerSeat[]) {
+              state.players[s].characters.forEach((c, z) => {
+                if (c) {
+                  allChars.push({
+                    id: `${s}:${z}`,
+                    label: `${state.players[s].name} Z${z + 1}: ${getCard(c.cardId).name}`,
+                    description: `${c.currentHp}/${c.maxHp} HP → +50 HP`,
+                    cardId: c.cardId,
+                  });
+                }
+              });
+            }
+            if (allChars.length > 0) {
+              setChoice(state, {
+                seat,
+                title: "Zeitsprung – Heilziel wählen",
+                subtitle: "Wähle den Charakter, der um 50 HP geheilt wird:",
+                cardId: choice.cardId,
+                kind: "ZEITSPRUNG_HEAL_TARGET",
+                options: allChars,
+              });
+              return { ok: true };
+            }
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "ZEITSPRUNG_HEAL_TARGET": {
+          const [sStr, zStr] = action.optionId.split(":");
+          const ts = Number(sStr) as PlayerSeat;
+          const tz = Number(zStr);
+          const ch = state.players[ts]?.characters[tz];
+          if (ch) {
+            ch.currentHp = Math.min(ch.maxHp, ch.currentHp + 50);
+            addLog(state, seat, `Zeitsprung heilt ${getCard(ch.cardId).name} um 50 HP (${ch.currentHp}/${ch.maxHp}).`, "action");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "LUFFY_GEAR": {
+          const charZone = Number(ctx.charZone);
+          const moveIndex = Number(ctx.moveIndex);
+          const targetSeat = Number(ctx.targetSeat) as PlayerSeat;
+          const targetZone = ctx.targetZone as number | "DIRECT";
+          const maxMoves = Number(ctx.maxMoves ?? 1);
+          const char = player.characters[charZone];
+          const card = char ? getCharacterCard(char.cardId) : null;
+          const move = card?.moves[moveIndex];
+          if (!char || !card || !move) return { ok: false, error: "Luffy nicht mehr auf dem Feld." };
+
+          const gearMode = action.optionId === "GEAR2" ? "GEAR2" : "GEAR3";
+          char.movesUsedThisTurn += 1;
+          if (char.movesUsedThisTurn >= maxMoves) char.movedThisTurn = true;
+          char.interactedThisTurn = true;
+          player.interactedAnyThisTurn = true;
+
+          const targetLabel =
+            targetZone === "DIRECT"
+              ? `${opponent.name} (Direkter Angriff)`
+              : getCard(state.players[targetSeat].characters[targetZone]!.cardId).name;
+
+          state.chain.push({
+            id: nextId(state, "chain"),
+            seat,
+            sourceKind: "move",
+            instanceId: char.instanceId,
+            cardId: char.cardId,
+            cardName: card.name,
+            label: `Luffy [${gearMode === "GEAR2" ? "Gear 2" : "Gear 3"}]: ${move.name} → ${targetLabel}`,
+            description: move.raw,
+            charZone,
+            moveIndex,
+            targetSeat,
+            targetZone,
+            gearMode,
+            negated: false,
+            destroyed: false,
+          });
+          addLog(
+            state,
+            seat,
+            `⚔️ Luffy wählt ${gearMode === "GEAR2" ? "Gear 2 (Unaufhaltbar)" : "Gear 3 (+10 DMG)"} für "${move.name}" → ${targetLabel}!`,
+            "combat"
+          );
+          state.prioritySeat = oppSeat;
+          state.consecutivePasses = 0;
+          return { ok: true };
+        }
+
+        case "GON_JAJANKEN": {
+          const charZone = Number(ctx.charZone);
+          const moveIndex = Number(ctx.moveIndex);
+          const targetSeat = Number(ctx.targetSeat) as PlayerSeat;
+          const targetZone = ctx.targetZone as number | "DIRECT";
+          const maxMoves = Number(ctx.maxMoves ?? 1);
+          const char = player.characters[charZone];
+          const card = char ? getCharacterCard(char.cardId) : null;
+          if (!char || !card) return { ok: false, error: "Gon nicht mehr auf dem Feld." };
+
+          char.movesUsedThisTurn += 1;
+          if (char.movesUsedThisTurn >= maxMoves) char.movedThisTurn = true;
+          char.interactedThisTurn = true;
+          player.interactedAnyThisTurn = true;
+
+          if (action.optionId === "STEIN_CHARGE") {
+            char.gonChargedTurn = state.turnNumber;
+            addLog(state, seat, `🪨 Gon lädt Jajanken (Stein) auf! Nächsten Zug bereit für 70 Schaden.`, "action");
+            state.prioritySeat = oppSeat;
+            state.consecutivePasses = 0;
+            return { ok: true };
+          }
+
+          if (action.optionId === "STEIN_OVERLOAD") {
+            char.abilityUsed = true;
+            addLog(state, seat, `⚡ Gon aktiviert Nen Overload – Stein ohne Aufladen!`, "action");
+          }
+          if (action.optionId === "STEIN_FIRE") {
+            char.gonChargedTurn = null;
+          }
+
+          const jajankenMode: "STEIN" | "PAPIER" | "SCHERE" =
+            action.optionId === "PAPIER" ? "PAPIER" : action.optionId === "SCHERE" ? "SCHERE" : "STEIN";
+
+          const targetLabel =
+            jajankenMode === "PAPIER"
+              ? "Gegnerisches Item"
+              : targetZone === "DIRECT"
+                ? `${opponent.name} (Direkter Angriff)`
+                : getCard(state.players[targetSeat].characters[targetZone]!.cardId).name;
+
+          state.chain.push({
+            id: nextId(state, "chain"),
+            seat,
+            sourceKind: "move",
+            instanceId: char.instanceId,
+            cardId: char.cardId,
+            cardName: card.name,
+            label: `Gon: Jajanken (${jajankenMode}) → ${targetLabel}`,
+            description: jajankenMode,
+            charZone,
+            moveIndex,
+            targetSeat,
+            targetZone,
+            jajankenMode,
+            negated: false,
+            destroyed: false,
+          });
+          addLog(state, seat, `⚔️ Gon setzt Jajanken (${jajankenMode}) ein!`, "combat");
+          state.prioritySeat = oppSeat;
+          state.consecutivePasses = 0;
+          return { ok: true };
+        }
+
+        case "GON_PAPIER_TARGET": {
+          const tSeat = Number(ctx.targetSeat) as PlayerSeat;
+          const iz = Number(action.optionId);
+          destroyItemZone(state, tSeat, iz, "Jajanken: Papier");
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "UMWANDLUNG_ATTR": {
+          const ts = Number(ctx.targetSeat) as PlayerSeat;
+          const tz = Number(ctx.targetZone);
+          const attr = action.optionId as Attribute;
+          const ch = state.players[ts]?.characters[tz];
+          if (ch && ALL_ATTRIBUTES.includes(attr)) {
+            ch.timedEffects = ch.timedEffects.filter((e) => e.kind !== "TEMP_ATTRIBUTE");
+            ch.timedEffects.push({ kind: "TEMP_ATTRIBUTE", expiresAfterTurn: state.turnNumber, attribute: attr });
+            addLog(state, seat, `Umwandlung: ${getCard(ch.cardId).name} hat für 1 Zug das Attribut ${attr}!`, "action");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "DIMENSIONSRISS_ANIME": {
+          const ts = Number(ctx.targetSeat) as PlayerSeat;
+          const tz = Number(ctx.targetZone);
+          const ch = state.players[ts]?.characters[tz];
+          if (ch) {
+            ch.overrideAnime = action.optionId;
+            addLog(state, seat, `Dimensionsriss: ${getCard(ch.cardId).name} gehört jetzt zum Anime "${action.optionId}"!`, "action");
+          }
+          return { ok: true };
+        }
+
+        case "KURAPIKA_ATTR": {
+          const charZone = Number(ctx.charZone);
+          const attr = action.optionId as Attribute;
+          const ch = player.characters[charZone];
+          if (ch && ALL_ATTRIBUTES.includes(attr)) {
+            ch.kurapikaAttribute = attr;
+            const mMill = player.mainDeck.shift();
+            const aMill = player.equipDeck.shift();
+            if (mMill) player.graveyard.push(mMill);
+            if (aMill) player.graveyard.push(aMill);
+            for (const ec of opponent.characters) {
+              if (ec && getEffectiveAttributes(ec).includes(attr)) {
+                applyStatusToCharacter(state, ec, "Gesperrt", { expiresAfterTurn: state.turnNumber + 1 });
+              }
+            }
+            addLog(
+              state,
+              seat,
+              `Schwur und Vertrag auf "${attr}" festgelegt! Je 1 Karte gemillt & alle gegnerischen ${attr}-Charaktere 1 Runde gesperrt.`,
+              "combat"
+            );
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "HAENDLER_MODE": {
+          if (action.optionId === "M_TO_A") {
+            for (let i = 0; i < 2; i++) {
+              const m = player.mainDeck.shift();
+              if (m) player.graveyard.push(m);
+            }
+            drawFromDeck(state, seat, "A");
+            addLog(state, seat, `Händler der Unterwelt: 2 M-Karten gemillt → 1 A-Karte gezogen.`, "action");
+          } else {
+            for (let i = 0; i < 2; i++) {
+              const a = player.equipDeck.shift();
+              if (a) player.graveyard.push(a);
+            }
+            drawFromDeck(state, seat, "M");
+            addLog(state, seat, `Händler der Unterwelt: 2 A-Karten gemillt → 1 M-Karte gezogen.`, "action");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "GAMBLER_GUESS_1": {
+          const flip = rng() < 0.5 ? "Kopf" : "Zahl";
+          if (action.optionId === flip) {
+            addLog(state, seat, `🪙 Gambler (1. Wurf): ${flip} – RICHTIG geraten!`, "action");
+            setChoice(state, {
+              seat,
+              title: "Gambler – Richtig geraten!",
+              subtitle: "1 Karte sicher ziehen ODER Risiko für 3 Karten (bei Fehlschlag zieht Gegner 2):",
+              cardId: choice.cardId,
+              kind: "GAMBLER_CONTINUE",
+              options: [
+                { id: "DRAW_M", label: "🃏 1 M-Deck-Karte ziehen (sicher)" },
+                { id: "DRAW_A", label: "⚡ 1 A-Deck-Karte ziehen (sicher)" },
+                { id: "DOUBLE", label: "🎲 2. Münze werfen (3 Karten vs Gegner 2!)" },
+              ],
+            });
+            return { ok: true };
+          }
+          addLog(state, seat, `🪙 Gambler (1. Wurf): ${flip} – leider falsch geraten.`, "action");
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "GAMBLER_CONTINUE": {
+          if (action.optionId === "DRAW_M") {
+            drawFromDeck(state, seat, "M");
+            finishChainOrAdvance(state, rng);
+          } else if (action.optionId === "DRAW_A") {
+            drawFromDeck(state, seat, "A");
+            finishChainOrAdvance(state, rng);
+          } else {
+            setChoice(state, {
+              seat,
+              title: "Gambler – 2. Münzwurf (Alles oder Nichts!)",
+              subtitle: "Richtig = 3 Karten ziehen; Falsch = Gegner zieht 2!",
+              cardId: choice.cardId,
+              kind: "GAMBLER_GUESS_2",
+              options: [
+                { id: "Kopf", label: "🪙 Kopf" },
+                { id: "Zahl", label: "🪙 Zahl" },
+              ],
+            });
+          }
+          return { ok: true };
+        }
+
+        case "GAMBLER_GUESS_2": {
+          const flip = rng() < 0.5 ? "Kopf" : "Zahl";
+          if (action.optionId === flip) {
+            for (let i = 0; i < 3; i++) drawFromDeck(state, seat, "M");
+            addLog(state, seat, `🪙 Gambler (2. Wurf): ${flip} – JACKPOT! 3 Karten gezogen!`, "action");
+          } else {
+            for (let i = 0; i < 2; i++) drawFromDeck(state, oppSeat, "M");
+            addLog(state, seat, `🪙 Gambler (2. Wurf): ${flip} – Daneben! ${opponent.name} zieht 2 Karten!`, "action");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "KAKEGURUI_GUESS": {
+          const flip = rng() < 0.5 ? "Kopf" : "Zahl";
+          if (action.optionId === flip) {
+            addLog(state, seat, `🪙 Kakegurui: ${flip} – Richtig! Wähle einen Charakter deiner Attribute vom Deck.`, "action");
+            const chosen = player.chosenAttributes;
+            const opened = openDeckSearchChoice(
+              state,
+              seat,
+              choice.cardId,
+              "M",
+              "Kakegurui – Gewinn!",
+              `Beschwöre einen Charakter deiner Attribute (${chosen.join(" / ")}) vom Deck:`,
+              (inst) => {
+                const d = getCharacterCard(inst.cardId);
+                return d !== null && [d.attribute, ...d.secondaryAttributes].some((a) => chosen.includes(a));
+              },
+              "field"
+            );
+            if (!opened) finishChainOrAdvance(state, rng);
+          } else {
+            addLog(state, seat, `🪙 Kakegurui: ${flip} – Verloren! ${opponent.name} bestimmt das Attribut zur Zerstörung.`, "combat");
+            setChoice(state, {
+              seat: oppSeat,
+              title: "Kakegurui – Gegner wählt Attribut",
+              subtitle: `Wähle eines von ${player.name}s Attributen – alle seine Charaktere dieses Attributs werden zerstört:`,
+              cardId: choice.cardId,
+              kind: "KAKEGURUI_OPP_ATTR",
+              options: player.chosenAttributes.map((a) => ({ id: a, label: a })),
+              context: { victimSeat: seat },
+            });
+          }
+          return { ok: true };
+        }
+
+        case "KAKEGURUI_OPP_ATTR": {
+          const victimSeat = Number(ctx.victimSeat) as PlayerSeat;
+          const attr = action.optionId as Attribute;
+          for (let z = 0; z < 4; z++) {
+            const c = state.players[victimSeat].characters[z];
+            if (c && getEffectiveAttributes(c).includes(attr)) {
+              destroyCharacter(state, victimSeat, z, `Kakegurui (${attr})`, rng);
+            }
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "WISH_NAME_CARD": {
+          const guessed = (action.textInput || action.optionId || "").trim().toLowerCase();
+          const top = player.mainDeck.shift();
+          if (!top) {
+            addLog(state, seat, `Wish: M-Deck ist leer.`, "info");
+            finishChainOrAdvance(state, rng);
+            return { ok: true };
+          }
+          const drawnName = getCard(top.cardId).name;
+          if (guessed && drawnName.toLowerCase() === guessed) {
+            player.mainDeck.push(top);
+            player.mainDeck = shuffle(player.mainDeck, rng);
+            addLog(state, seat, `✨ Wish: Volltreffer ("${drawnName}")! Du darfst eine beliebige M-Deck-Karte suchen!`, "action");
+            const opened = openDeckSearchChoice(
+              state,
+              seat,
+              choice.cardId,
+              "M",
+              "Wish – Beliebige Karte wählen",
+              "Wähle eine beliebige Karte aus deinem M-Deck auf die Hand:",
+              () => true,
+              "hand"
+            );
+            if (!opened) finishChainOrAdvance(state, rng);
+          } else {
+            player.graveyard.push(top);
+            addLog(state, seat, `Wish: Geraten "${action.textInput}", gezogen "${drawnName}" → auf den Friedhof.`, "action");
+            finishChainOrAdvance(state, rng);
+          }
+          return { ok: true };
+        }
+
+        case "OBSERVATIONSHAKI_ORDER": {
+          const tSeat = Number(ctx.targetSeat) as PlayerSeat;
+          const targetDeck = state.players[tSeat].mainDeck;
+          if (targetDeck.length > 0 && action.optionId === "BOTTOM") {
+            const [top] = targetDeck.splice(0, 1);
+            targetDeck.push(top);
+            addLog(state, seat, `Observationshaki: Oberste Karte von ${state.players[tSeat].name}s Deck nach unten gelegt.`, "action");
+          } else {
+            addLog(state, seat, `Observationshaki: Oberste Karte von ${state.players[tSeat].name}s Deck oben gelassen.`, "action");
+          }
+
+          if (ctx.checkOppNext && state.players[oppSeat].mainDeck.length > 0) {
+            const topOpp = state.players[oppSeat].mainDeck[0];
+            const topDef = getCard(topOpp.cardId);
+            setChoice(state, {
+              seat,
+              title: `Observationshaki (Gegner: ${opponent.name})`,
+              subtitle: `One-Piece-Bonus! Oberste Karte des Gegners ist "${topDef.name}":`,
+              cardId: choice.cardId,
+              kind: "OBSERVATIONSHAKI_ORDER",
+              options: [
+                { id: "TOP", label: "⬆️ Oben lassen", cardId: topDef.id },
+                { id: "BOTTOM", label: "⬇️ Unter das Deck legen", cardId: topDef.id },
+              ],
+              context: { targetSeat: oppSeat, checkOppNext: false },
+            });
+            return { ok: true };
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "SACRIFICE_OWN_CHAR": {
+          const z = Number(action.optionId);
+          destroyCharacter(state, seat, z, "Kunst der Explosion", rng);
+          const dmg = Number(ctx.explosionDmg ?? 30);
+          for (const s of [0, 1] as PlayerSeat[]) {
+            for (let cz = 0; cz < 4; cz++) {
+              if (state.players[s].characters[cz]) {
+                applyDamageToCharacter(state, s, cz, dmg, "Feuer", false, rng, true);
+              }
+            }
+            for (let iz = 0; iz < 3; iz++) {
+              if (state.players[s].items[iz]) destroyItemZone(state, s, iz, "Kunst der Explosion (Flächenschaden 4)");
+            }
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "AUGE_UM_AUGE_DISCARD": {
+          const [deckChar, instId] = action.optionId.split(":");
+          const arr = deckChar === "A" ? player.handA : player.handM;
+          const idx = arr.findIndex((c) => c.instanceId === instId);
+          if (idx !== -1) {
+            const [disc] = arr.splice(idx, 1);
+            player.graveyard.push(disc);
+            const discName = getCard(disc.cardId).name;
+            addLog(state, seat, `Auge um Auge: "${discName}" abgeworfen.`, "action");
+            const eyeCards = ["Amaterasu", "Sasuke", "Neji Hyuga", "Shinigamiaugen", "Geass", "Kakashi"];
+            const opened = openDeckSearchChoice(
+              state,
+              seat,
+              choice.cardId,
+              "BOTH",
+              "Auge um Auge – Karte suchen",
+              "Wähle eine der anderen genannten Karten aus deinen Decks:",
+              (inst) => {
+                const n = getCard(inst.cardId).name;
+                return eyeCards.includes(n) && n !== discName;
+              },
+              "hand"
+            );
+            if (!opened) finishChainOrAdvance(state, rng);
+          } else {
+            finishChainOrAdvance(state, rng);
+          }
+          return { ok: true };
+        }
+
+        case "LUCY_KEY_COST": {
+          const [deckChar, instId] = action.optionId.split(":");
+          const arr = deckChar === "A" ? player.handA : player.handM;
+          const idx = arr.findIndex((c) => c.instanceId === instId);
+          const charZone = Number(ctx.charZone);
+          const lucy = player.characters[charZone];
+          if (idx === -1 || !lucy) {
+            finishChainOrAdvance(state, rng);
+            return { ok: true };
+          }
+          const [discarded] = arr.splice(idx, 1);
+          const keyName = getCard(discarded.cardId).name;
+          player.graveyard.push(discarded);
+          // Annihilate (Vernichtung) all remaining copies of that Schlüssel!
+          applyAction(state, seat, { type: "SANDBOX_ANNIHILATE", cardName: keyName }, rng);
+
+          lucy.abilityUsed = true;
+          lucy.interactedThisTurn = true;
+          player.interactedAnyThisTurn = true;
+          state.chain.push({
+            id: nextId(state, "chain"),
+            seat,
+            sourceKind: "ability",
+            instanceId: lucy.instanceId,
+            cardId: lucy.cardId,
+            cardName: "Lucy",
+            label: "Lucy: Stellargeistkönig",
+            description: "Zerstöre alle gegnerischen Charaktere",
+            charZone,
+            negated: false,
+            destroyed: false,
+          });
+          addLog(state, seat, `⛓️ Lucy bezahlt Kosten (Vernichtung: ${keyName}) und aktiviert Stellargeistkönig!`, "chain");
+          state.prioritySeat = oppSeat;
+          state.consecutivePasses = 0;
+          return { ok: true };
+        }
+
+        case "DECK_SEARCH": {
+          const dest = String(ctx.destination || "hand");
+          const sekkeTopIds = ctx.sekkeTopIds as string[] | undefined;
+
+          if (action.optionId === "SKIP") {
+            if (sekkeTopIds) {
+              for (const id of sekkeTopIds) {
+                const i = player.mainDeck.findIndex((c) => c.instanceId === id);
+                if (i !== -1) {
+                  const [c] = player.mainDeck.splice(i, 1);
+                  player.mainDeck.push(c);
+                }
+              }
+            }
+            finishChainOrAdvance(state, rng);
+            return { ok: true };
+          }
+
+          let payLpSummon = false;
+          let rawOpt = action.optionId;
+          if (rawOpt.startsWith("LP_SUMMON:")) {
+            payLpSummon = true;
+            rawOpt = rawOpt.slice("LP_SUMMON:".length);
+          }
+          const [deckChar, instId] = rawOpt.split(":");
+          const deckArr = deckChar === "A" ? player.equipDeck : player.mainDeck;
+          const idx = deckArr.findIndex((c) => c.instanceId === instId);
+          if (idx !== -1) {
+            const [found] = deckArr.splice(idx, 1);
+            // Move remaining Sekke cards to bottom; otherwise shuffle deck per Ruleset!
+            if (sekkeTopIds) {
+              for (const id of sekkeTopIds) {
+                if (id === instId) continue;
+                const i = player.mainDeck.findIndex((c) => c.instanceId === id);
+                if (i !== -1) {
+                  const [c] = player.mainDeck.splice(i, 1);
+                  player.mainDeck.push(c);
+                }
+              }
+            } else if (deckChar === "A") {
+              player.equipDeck = shuffle(player.equipDeck, rng);
+            } else {
+              player.mainDeck = shuffle(player.mainDeck, rng);
+            }
+
+            const def = getCard(found.cardId);
+            if ((dest === "field" || dest === "field_no_attack" || payLpSummon) && def.kind === "character") {
+              const openZ = player.characters.findIndex((c) => c === null);
+              if (openZ !== -1) {
+                if (payLpSummon) reduceLp(state, seat, 1, "Komm in meinen Orden! (Yami-Bonus)");
+                const ch = createBoardCharacter(found, state.turnNumber);
+                if (dest === "field_no_attack") {
+                  ch.timedEffects.push({ kind: "NO_ATTACK", expiresAfterTurn: state.turnNumber });
+                }
+                player.characters[openZ] = ch;
+                addLog(state, seat, `Deck-Suche: "${def.name}" direkt in Zone ${openZ + 1} beschworen!`, "action");
+              } else {
+                player.handM.push(found);
+                addLog(state, seat, `Keine freie Zone – "${def.name}" stattdessen auf die Hand genommen.`, "info");
+              }
+            } else {
+              if (deckChar === "A") player.handA.push(found);
+              else player.handM.push(found);
+              addLog(state, seat, `Deck-Suche: "${def.name}" auf die Hand genommen (Deck gemischt).`, "action");
+            }
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "GRAVE_SUMMON": {
+          const idx = player.graveyard.findIndex((c) => c.instanceId === action.optionId);
+          const openZ = player.characters.findIndex((c) => c === null);
+          if (idx !== -1 && openZ !== -1) {
+            const [found] = player.graveyard.splice(idx, 1);
+            player.characters[openZ] = createBoardCharacter(found, state.turnNumber, "Edo Tensei");
+            addLog(state, seat, `Edo Tensei beschwört "${getCard(found.cardId).name}" vom Friedhof in Zone ${openZ + 1}!`, "action");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+      }
     }
 
     case "DISCARD_END_PHASE": {
@@ -2860,6 +4025,16 @@ export function getClientView(state: GameState, viewerSeat: PlayerSeat): ClientG
     matchScore: state.matchScore,
     bestOf: state.bestOf,
     peek: state.peek && state.peek.viewer === viewerSeat ? state.peek : null,
+    pendingChoice: state.pendingChoice && state.pendingChoice.seat === viewerSeat ? state.pendingChoice : null,
+    pendingChoiceWaiting:
+      state.pendingChoice && state.pendingChoice.seat !== viewerSeat
+        ? {
+            id: state.pendingChoice.id,
+            seat: state.pendingChoice.seat,
+            title: state.pendingChoice.title,
+            cardId: state.pendingChoice.cardId,
+          }
+        : null,
     log: state.log,
     seq: state.seq,
   };

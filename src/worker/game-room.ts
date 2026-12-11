@@ -199,9 +199,10 @@ export class GameRoom extends DurableObject<Env> {
         return;
       }
 
-      // In hotseat mode, auto-follow seat when priority shifts during setup or reaction windows
+      // In hotseat mode, auto-follow seat when priority or choice shifts
       if (state.mode === "hotseat") {
-        if (state.phase === "SETUP_STARTER") attachment.seat = state.starterChooserSeat;
+        if (state.pendingChoice) attachment.seat = state.pendingChoice.seat;
+        else if (state.phase === "SETUP_STARTER") attachment.seat = state.starterChooserSeat;
         else if (state.phase === "SETUP_ATTRIBUTES") attachment.seat = state.attributePickerSeat;
         else if (state.prioritySeat !== null) attachment.seat = state.prioritySeat;
         ws.serializeAttachment(attachment);
