@@ -15,7 +15,7 @@ import {
   Swords,
   Wrench,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type DragEvent } from "react";
 import { ALL_CARDS, getCard, getCharacterCard, getItemCard } from "../../shared/cards";
 import { canCharacterAttackDirect, getCharacterMoves, isItemQuickNow } from "../../shared/engine";
 import {
@@ -102,6 +102,21 @@ export function DuelArena({
   const [annihilateName, setAnnihilateName] = useState("");
   const [choiceTextInput, setChoiceTextInput] = useState("");
   const [showSandboxBar, setShowSandboxBar] = useState(false);
+  const [draggingCard, setDraggingCard] = useState<{
+    instanceId: string;
+    cardId: string;
+    fromHand: DeckType;
+    kind: "character" | "equip" | "item";
+  } | null>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const [uiHint, setUiHint] = useState<string | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
+
+  function flashHint(msg: string) {
+    setUiHint(msg);
+    if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => setUiHint(null), 5000);
+  }
 
   const selectedCharObj: BoardCharacter | null = selectedBoardChar
     ? view.players[selectedBoardChar.seat].characters[selectedBoardChar.zone]
@@ -128,32 +143,44 @@ export function DuelArena({
     setTimeout(() => setCopied(false), 1800);
   }
 
-  function handleHandClick(inst: CardInstance, fromHand: DeckType) {
-    setSelectedBoardChar(null);
-    setInspectedCardId(inst.cardId);
-
-    if (mustDiscardEnd && fromHand === "M") {
-      onAction({ type: "DISCARD_END_PHASE", instanceId: inst.instanceId });
-      return;
-    }
-
+  function checkCanPlayHandCard(inst: CardInstance): { ok: boolean; reason?: string } {
     const card = getCard(inst.cardId);
-    if (card.kind === "character") {
-      if (view.phase === "MAIN" && isMyTurn && hasPriority && view.chain.length === 0) {
-        const charAttrs = [card.attribute, ...card.secondaryAttributes];
-        const canFree = !me.freeSummonUsed && charAttrs.some((a) => me.chosenAttributes.includes(a));
-        setPending({
-          kind: "SUMMON",
-          instanceId: inst.instanceId,
-          cardId: inst.cardId,
-          useFreeSummon: canFree,
-          hpPayments: {},
-        });
+    if (view.phase === "DRAW") {
+      if (card.kind === "item") {
+        const quick = isItemQuickNow(
+          {
+            ...me,
+            deckList: null,
+            mainDeck: [],
+            equipDeck: [],
+            handM: [],
+            handA: [],
+            kuromeKilledLastRound: [],
+            kuromeKilledThisRound: [],
+            roterFadenMillUsedTurn: -1,
+            interactedAnyThisTurn: false,
+          },
+          inst.cardId
+        );
+        if (quick && hasPriority) return { ok: true };
       }
-      return;
+      return {
+        ok: false,
+        reason: `Noch in der Draw-Phase! Erst auf „✓ Weiter → Main-Phase“ klicken, um Karten auszuspielen.`,
+      };
     }
-
-    // Item card
+    if (!hasPriority) {
+      return { ok: false, reason: `Aktuell hat ${opp.name} Priority – warte auf die Reaktion.` };
+    }
+    if (card.kind === "character") {
+      if (view.phase !== "MAIN" || !isMyTurn || view.chain.length > 0) {
+        return {
+          ok: false,
+          reason: `Charaktere können nur in deiner eigenen Main-Phase (ohne offene Kette) beschworen werden.`,
+        };
+      }
+      return { ok: true };
+    }
     const quick = isItemQuickNow(
       {
         ...me,
@@ -169,13 +196,245 @@ export function DuelArena({
       },
       inst.cardId
     );
-    const canPlayNow =
-      hasPriority &&
-      (isMyTurn
-        ? quick || (view.phase === "MAIN" && view.chain.length === 0)
-        : quick);
+    const canPlayNow = isMyTurn ? quick || (view.phase === "MAIN" && view.chain.length === 0) : quick;
+    if (!canPlayNow) {
+      return {
+        ok: false,
+        reason: isMyTurn
+          ? `"${card.name}" (${card.itemType}) kann nur in deiner Main-Phase ohne offene Kette gespielt werden.`
+          : `Im gegnerischen Zug können nur Quick-Items gespielt werden.`,
+      };
+    }
+    return { ok: true };
+  }
 
-    if (!canPlayNow) return;
+  function handleHandDragStart(e: DragEvent<HTMLButtonElement>, inst: CardInstance, fromHand: DeckType) {
+    const card = getCard(inst.cardId);
+    const check = checkCanPlayHandCard(inst);
+    if (!check.ok && check.reason) {
+      flashHint(check.reason);
+    }
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", inst.instanceId);
+    setInspectedCardId(inst.cardId);
+    setSelectedBoardChar(null);
+    setDraggingCard({
+      instanceId: inst.instanceId,
+      cardId: inst.cardId,
+      fromHand,
+      kind: card.kind === "character" ? "character" : card.itemType === "Equip" ? "equip" : "item",
+    });
+  }
+
+  function handleHandDragEnd() {
+    setDraggingCard(null);
+    setDragOverKey(null);
+  }
+
+  function handleDropOnMyCharZone(e: DragEvent, zoneIndex: number) {
+    e.preventDefault();
+    const dragged = draggingCard;
+    setDraggingCard(null);
+    setDragOverKey(null);
+    if (!dragged) return;
+
+    const inst: CardInstance = { instanceId: dragged.instanceId, cardId: dragged.cardId, owner: mySeat };
+    const check = checkCanPlayHandCard(inst);
+    if (!check.ok) {
+      if (check.reason) flashHint(check.reason);
+      return;
+    }
+
+    const card = getCard(dragged.cardId);
+    const existing = me.characters[zoneIndex];
+
+    if (dragged.kind === "character" && card.kind === "character") {
+      if (existing !== null) {
+        flashHint(`Zone ${zoneIndex + 1} ist bereits belegt – ziehe ${card.name} auf eine freie Zone!`);
+        return;
+      }
+      const charAttrs = [card.attribute, ...card.secondaryAttributes];
+      const hasAkatsuki = me.items.some((it) => it && getCard(it.cardId).name === "Akatsuki-Versammlung");
+      const canFree =
+        !me.freeSummonUsed &&
+        (charAttrs.some((a) => me.chosenAttributes.includes(a)) ||
+          (hasAkatsuki && (card.name === "Kisame" || card.name === "Hidan")));
+      const canAllowanceOnly = card.hp <= me.hpAllowanceRemaining;
+
+      // Prefer 60-HP allowance if it covers the character completely (saves Free Summon for bigger chars!)
+      if (canAllowanceOnly) {
+        setUiHint(null);
+        onAction({
+          type: "SUMMON_CHARACTER",
+          instanceId: dragged.instanceId,
+          zoneIndex,
+          useFreeSummon: false,
+          hpPayments: [],
+        });
+        return;
+      }
+      if (canFree) {
+        setUiHint(null);
+        onAction({
+          type: "SUMMON_CHARACTER",
+          instanceId: dragged.instanceId,
+          zoneIndex,
+          useFreeSummon: true,
+        });
+        return;
+      }
+
+      const boardHp = me.characters.reduce((sum, c) => sum + (c && !c.cannotPayHp ? c.currentHp : 0), 0);
+      if (me.hpAllowanceRemaining + boardHp >= card.hp) {
+        setPending({
+          kind: "SUMMON",
+          instanceId: dragged.instanceId,
+          cardId: dragged.cardId,
+          useFreeSummon: false,
+          hpPayments: {},
+        });
+        flashHint(
+          `${card.name} kostet ${card.hp} HP (Freibetrag: ${me.hpAllowanceRemaining} HP) – wähle in der Leiste die restlichen HP von deinen Charakteren und klicke Zone ${zoneIndex + 1}!`
+        );
+      } else {
+        flashHint(
+          `${card.name} hat ${card.hp} HP (Freibetrag: ${me.hpAllowanceRemaining} HP). ${
+            me.freeSummonUsed
+              ? "Deine Gratisbeschwörung wurde diesen Zug schon genutzt."
+              : `Gratisbeschwörung gilt nur für deine Attribute (${me.chosenAttributes.join(" / ")}) – ${card.name} ist ${card.attribute}.`
+          }`
+        );
+      }
+      return;
+    }
+
+    if (dragged.kind === "equip") {
+      if (existing === null) {
+        flashHint(`Ziehe Equip "${card.name}" direkt auf einen deiner Charaktere!`);
+        return;
+      }
+      setUiHint(null);
+      onAction({
+        type: "PLAY_ITEM",
+        instanceId: dragged.instanceId,
+        fromHand: dragged.fromHand,
+        equipTargetZone: zoneIndex,
+      });
+      return;
+    }
+
+    if (dragged.kind === "item" && existing !== null) {
+      setUiHint(null);
+      onAction({
+        type: "PLAY_ITEM",
+        instanceId: dragged.instanceId,
+        fromHand: dragged.fromHand,
+        targetSeat: mySeat,
+        targetZone: zoneIndex,
+      });
+    }
+  }
+
+  function handleDropOnMyItemZone(e: DragEvent, itemZone: number) {
+    e.preventDefault();
+    const dragged = draggingCard;
+    setDraggingCard(null);
+    setDragOverKey(null);
+    if (!dragged) return;
+
+    const inst: CardInstance = { instanceId: dragged.instanceId, cardId: dragged.cardId, owner: mySeat };
+    const check = checkCanPlayHandCard(inst);
+    if (!check.ok) {
+      if (check.reason) flashHint(check.reason);
+      return;
+    }
+
+    const card = getCard(dragged.cardId);
+    if (dragged.kind === "character") {
+      flashHint(`Charaktere wie "${card.name}" gehören in eine freie Charakterzone (Zone 1–4)!`);
+      return;
+    }
+    if (dragged.kind === "equip") {
+      flashHint(`Equip-Items wie "${card.name}" werden direkt auf einen deiner Charaktere gezogen!`);
+      return;
+    }
+    if (me.items[itemZone] !== null) {
+      flashHint(`Item-Zone ${itemZone + 1} ist bereits belegt – ziehe auf eine freie Item-Zone!`);
+      return;
+    }
+    setUiHint(null);
+    onAction({
+      type: "PLAY_ITEM",
+      instanceId: dragged.instanceId,
+      fromHand: dragged.fromHand,
+      itemZone,
+    });
+  }
+
+  function handleDropOnOppZone(e: DragEvent, kind: "char" | "item", zoneIndex: number) {
+    e.preventDefault();
+    const dragged = draggingCard;
+    setDraggingCard(null);
+    setDragOverKey(null);
+    if (!dragged) return;
+
+    if (dragged.kind !== "item") {
+      flashHint("Auf gegnerische Karten kannst du nur zielgerichtete Items ziehen!");
+      return;
+    }
+    const inst: CardInstance = { instanceId: dragged.instanceId, cardId: dragged.cardId, owner: mySeat };
+    const check = checkCanPlayHandCard(inst);
+    if (!check.ok) {
+      if (check.reason) flashHint(check.reason);
+      return;
+    }
+    const exists = kind === "char" ? opp.characters[zoneIndex] !== null : opp.items[zoneIndex] !== null;
+    if (!exists) return;
+
+    setUiHint(null);
+    onAction({
+      type: "PLAY_ITEM",
+      instanceId: dragged.instanceId,
+      fromHand: dragged.fromHand,
+      targetSeat: oppSeat,
+      targetZone: zoneIndex,
+    });
+  }
+
+  function handleHandClick(inst: CardInstance, fromHand: DeckType) {
+    setSelectedBoardChar(null);
+    setInspectedCardId(inst.cardId);
+
+    if (mustDiscardEnd && fromHand === "M") {
+      onAction({ type: "DISCARD_END_PHASE", instanceId: inst.instanceId });
+      return;
+    }
+
+    const check = checkCanPlayHandCard(inst);
+    if (!check.ok) {
+      if (check.reason) flashHint(check.reason);
+      return;
+    }
+    setUiHint(null);
+
+    const card = getCard(inst.cardId);
+    if (card.kind === "character") {
+      const charAttrs = [card.attribute, ...card.secondaryAttributes];
+      const hasAkatsuki = me.items.some((it) => it && getCard(it.cardId).name === "Akatsuki-Versammlung");
+      const canFree =
+        !me.freeSummonUsed &&
+        (charAttrs.some((a) => me.chosenAttributes.includes(a)) ||
+          (hasAkatsuki && (card.name === "Kisame" || card.name === "Hidan")));
+      const preferAllowance = card.hp <= me.hpAllowanceRemaining;
+      setPending({
+        kind: "SUMMON",
+        instanceId: inst.instanceId,
+        cardId: inst.cardId,
+        useFreeSummon: !preferAllowance && canFree,
+        hpPayments: {},
+      });
+      return;
+    }
 
     if (card.itemType === "Equip") {
       setPending({
@@ -277,16 +536,28 @@ export function DuelArena({
 
   function handleBoardItemClick(seat: PlayerSeat, zone: number) {
     const item = view.players[seat].items[zone];
-    if (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any" && item !== null) {
-      onAction({
-        type: "PLAY_ITEM",
-        instanceId: pending.instanceId,
-        fromHand: pending.fromHand,
-        targetSeat: seat,
-        targetZone: zone,
-      });
-      setPending(null);
-      return;
+    if (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any") {
+      if (item !== null) {
+        onAction({
+          type: "PLAY_ITEM",
+          instanceId: pending.instanceId,
+          fromHand: pending.fromHand,
+          targetSeat: seat,
+          targetZone: zone,
+        });
+        setPending(null);
+        return;
+      }
+      if (seat === mySeat && item === null) {
+        onAction({
+          type: "PLAY_ITEM",
+          instanceId: pending.instanceId,
+          fromHand: pending.fromHand,
+          itemZone: zone,
+        });
+        setPending(null);
+        return;
+      }
     }
     if (item) {
       setSelectedBoardChar(null);
@@ -639,9 +910,9 @@ export function DuelArena({
         </div>
       )}
 
-      {error && (
-        <div className="bg-rose-950/80 border-b border-rose-600/60 px-4 py-1.5 text-xs font-semibold text-rose-200 text-center">
-          ⚠️ {error}
+      {(error || uiHint) && (
+        <div className="bg-rose-950/85 border-b border-rose-600/60 px-4 py-2 text-xs font-semibold text-rose-100 text-center">
+          ⚠️ {error || uiHint}
         </div>
       )}
 
@@ -1045,14 +1316,28 @@ export function DuelArena({
               </div>
               {[0, 1, 2].map((iz) => {
                 const it = opp.items[iz];
+                const dropKey = `opp-item-${iz}`;
+                const isDragTarget = draggingCard?.kind === "item" && it !== null;
                 return (
                   <div
                     key={iz}
                     onClick={() => handleBoardItemClick(oppSeat, iz)}
-                    className={`min-h-[60px] rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer ${
-                      it
-                        ? `${ITEM_STYLE[it.itemType].border} bg-slate-900/90`
-                        : "border-slate-800 bg-slate-950/40 text-[10px] text-slate-600"
+                    onDragOver={(e) => {
+                      if (isDragTarget) {
+                        e.preventDefault();
+                        setDragOverKey(dropKey);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverKey === dropKey) setDragOverKey(null);
+                    }}
+                    onDrop={(e) => handleDropOnOppZone(e, "item", iz)}
+                    className={`min-h-[60px] rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer transition ${
+                      dragOverKey === dropKey
+                        ? "border-rose-400 bg-rose-500/25 ring-2 ring-rose-400"
+                        : it
+                          ? `${ITEM_STYLE[it.itemType].border} bg-slate-900/90`
+                          : "border-slate-800 bg-slate-950/40 text-[10px] text-slate-600"
                     }`}
                   >
                     {it ? (
@@ -1076,17 +1361,33 @@ export function DuelArena({
               </div>
               {[0, 1, 2, 3].map((cz) => {
                 const ch = opp.characters[cz];
+                const dropKey = `opp-char-${cz}`;
+                const isDragTarget = draggingCard?.kind === "item" && ch !== null;
                 const isTargetHighlight =
-                  (pending?.kind === "USE_MOVE" || (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any")) &&
+                  (pending?.kind === "USE_MOVE" ||
+                    (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any") ||
+                    isDragTarget) &&
                   ch !== null;
                 return (
                   <div
                     key={cz}
                     onClick={() => handleBoardCharClick(oppSeat, cz)}
+                    onDragOver={(e) => {
+                      if (isDragTarget) {
+                        e.preventDefault();
+                        setDragOverKey(dropKey);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverKey === dropKey) setDragOverKey(null);
+                    }}
+                    onDrop={(e) => handleDropOnOppZone(e, "char", cz)}
                     className={`min-h-[146px] rounded-xl border border-dashed flex items-center justify-center transition ${
-                      ch
-                        ? "border-transparent"
-                        : "border-slate-800 bg-slate-950/35 text-[11px] text-slate-600"
+                      dragOverKey === dropKey
+                        ? "border-rose-400 bg-rose-500/25 ring-2 ring-rose-400"
+                        : ch
+                          ? "border-transparent"
+                          : "border-slate-800 bg-slate-950/35 text-[11px] text-slate-600"
                     } ${pending?.kind === "SWAP_CHAR" && pending.targetSeat === oppSeat ? "ring-2 ring-amber-400 cursor-pointer" : ""}`}
                   >
                     {ch ? (
@@ -1285,6 +1586,11 @@ export function DuelArena({
               <>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
                   <span className="font-bold text-white">Phase: {view.phase}</span>
+                  {view.phase === "DRAW" && hasPriority && !isMyTurn && (
+                    <span className="rounded bg-amber-500/20 border border-amber-400/60 px-2 py-0.5 text-amber-200 font-bold">
+                      Reaktionsfenster ({me.name}): Weiter klicken für {opp.name}s Main-Phase!
+                    </span>
+                  )}
                   {view.phase === "MAIN" && isMyTurn && (
                     <>
                       <span className="rounded bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 text-emerald-200">
@@ -1292,6 +1598,9 @@ export function DuelArena({
                       </span>
                       <span className="rounded bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-amber-200">
                         Freibetrag: {me.hpAllowanceRemaining} HP
+                      </span>
+                      <span className="hidden md:inline text-[11px] text-slate-400">
+                        💡 Karte ziehen oder anklicken zum Ausspielen
                       </span>
                     </>
                   )}
@@ -1338,9 +1647,13 @@ export function DuelArena({
                   {hasPriority && view.chain.length === 0 && !isMyTurn && (
                     <button
                       onClick={() => onAction({ type: "PASS_PRIORITY" })}
-                      className="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 shadow cursor-pointer"
+                      className="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 shadow-lg animate-pulse cursor-pointer"
                     >
-                      ✓ Nicht reagieren / Weiter
+                      {view.phase === "DRAW"
+                        ? "✓ Weiter → Main-Phase"
+                        : view.phase === "END"
+                          ? "✓ Weiter → Nächster Zug"
+                          : "✓ Nicht reagieren / Weiter"}
                     </button>
                   )}
                   {/* Active player phase transitions */}
@@ -1379,21 +1692,37 @@ export function DuelArena({
             <div className="grid grid-cols-5 gap-2 items-center">
               {[0, 1, 2, 3].map((cz) => {
                 const ch = me.characters[cz];
-                const canDropSummon = pending?.kind === "SUMMON" && summonPaymentValid && ch === null;
-                const canEquipTarget = pending?.kind === "PLAY_ITEM" && pending.needsTarget === "equip" && ch !== null;
+                const dropKey = `my-char-${cz}`;
+                const dragCanSummonHere = draggingCard?.kind === "character" && ch === null;
+                const dragCanEquipHere = draggingCard?.kind === "equip" && ch !== null;
+                const dragCanTargetHere = draggingCard?.kind === "item" && ch !== null;
+                const canDropSummon = (pending?.kind === "SUMMON" && summonPaymentValid && ch === null) || dragCanSummonHere;
+                const canEquipTarget = (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "equip" && ch !== null) || dragCanEquipHere;
                 const isTrapped = me.trappedCharZones.includes(cz);
                 return (
                   <div
                     key={cz}
                     onClick={() => handleBoardCharClick(mySeat, cz)}
+                    onDragOver={(e) => {
+                      if (draggingCard) {
+                        e.preventDefault();
+                        setDragOverKey(dropKey);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverKey === dropKey) setDragOverKey(null);
+                    }}
+                    onDrop={(e) => handleDropOnMyCharZone(e, cz)}
                     className={`min-h-[146px] rounded-xl border border-dashed flex items-center justify-center transition ${
-                      canDropSummon
-                        ? "border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-400 cursor-pointer"
-                        : isTrapped && !ch
-                          ? "border-amber-500/70 bg-amber-950/25 text-[11px] text-amber-300"
-                          : ch
-                            ? "border-transparent"
-                            : "border-slate-800 bg-slate-950/35 text-[11px] text-slate-600"
+                      dragOverKey === dropKey
+                        ? "border-emerald-300 bg-emerald-500/25 ring-2 ring-emerald-300 scale-[1.02]"
+                        : canDropSummon
+                          ? "border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-400 cursor-pointer"
+                          : isTrapped && !ch
+                            ? "border-amber-500/70 bg-amber-950/25 text-[11px] text-amber-300"
+                            : ch
+                              ? "border-transparent"
+                              : "border-slate-800 bg-slate-950/35 text-[11px] text-slate-600"
                     } ${pending?.kind === "SWAP_CHAR" && pending.targetSeat === mySeat ? "ring-2 ring-amber-400 cursor-pointer" : ""}`}
                   >
                     {ch ? (
@@ -1403,7 +1732,7 @@ export function DuelArena({
                         compact
                         selected={selectedBoardChar?.seat === mySeat && selectedBoardChar.zone === cz}
                         highlight={
-                          canEquipTarget
+                          canEquipTarget || dragCanTargetHere
                             ? "playable"
                             : view.phase === "BATTLE" && isMyTurn && hasPriority && !ch.movedThisTurn
                               ? "playable"
@@ -1412,7 +1741,9 @@ export function DuelArena({
                         onInspect={() => setInspectedCardId(ch.cardId)}
                       />
                     ) : (
-                      <span>{canDropSummon ? "+ Beschwören" : isTrapped ? "⚠️ Fehltritt-Falle" : `Zone ${cz + 1}`}</span>
+                      <span>
+                        {canDropSummon ? "+ Hier ablegen" : isTrapped ? "⚠️ Fehltritt-Falle" : `Zone ${cz + 1}`}
+                      </span>
                     )}
                   </div>
                 );
@@ -1434,14 +1765,32 @@ export function DuelArena({
             <div className="grid grid-cols-5 gap-2 items-center">
               {[0, 1, 2].map((iz) => {
                 const it = me.items[iz];
+                const dropKey = `my-item-${iz}`;
+                const canDropItem =
+                  (draggingCard?.kind === "item" || (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any")) &&
+                  it === null;
                 return (
                   <div
                     key={iz}
                     onClick={() => handleBoardItemClick(mySeat, iz)}
-                    className={`min-h-[60px] rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer ${
-                      it
-                        ? `${ITEM_STYLE[it.itemType].border} bg-slate-900/90`
-                        : "border-slate-800 bg-slate-950/40 text-[10px] text-slate-600"
+                    onDragOver={(e) => {
+                      if (draggingCard) {
+                        e.preventDefault();
+                        setDragOverKey(dropKey);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverKey === dropKey) setDragOverKey(null);
+                    }}
+                    onDrop={(e) => handleDropOnMyItemZone(e, iz)}
+                    className={`min-h-[60px] rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer transition ${
+                      dragOverKey === dropKey
+                        ? "border-sky-300 bg-sky-500/25 ring-2 ring-sky-300"
+                        : canDropItem
+                          ? "border-sky-400 bg-sky-500/15 ring-1 ring-sky-400/70 text-[10px] font-bold text-sky-200"
+                          : it
+                            ? `${ITEM_STYLE[it.itemType].border} bg-slate-900/90`
+                            : "border-slate-800 bg-slate-950/40 text-[10px] text-slate-600"
                     }`}
                   >
                     {it ? (
@@ -1449,6 +1798,8 @@ export function DuelArena({
                         <div className="text-[11px] font-bold text-white leading-tight">{getCard(it.cardId).name}</div>
                         <div className="text-[9px] text-slate-400">{it.itemType}</div>
                       </div>
+                    ) : canDropItem ? (
+                      `+ Item ${iz + 1} ablegen`
                     ) : (
                       `Item ${iz + 1}`
                     )}
@@ -1506,8 +1857,14 @@ export function DuelArena({
             {/* My Hand Cards (M-Hand + A-Hand clearly separated) */}
             <div className="flex flex-wrap gap-3">
               <div className="flex-1 min-w-[260px]">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 mb-1">
-                  Main-Hand ({me.handM?.length ?? 0})
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300 mb-1">
+                  <span>
+                    Main-Hand ({me.handM?.length ?? 0}) – {me.name}
+                    {view.mode === "hotseat" ? " (aktive Hotseat-Ansicht)" : ""}
+                  </span>
+                  <span className="text-[10px] font-normal normal-case text-slate-400">
+                    Ziehen oder klicken zum Ausspielen
+                  </span>
                 </div>
                 <div className="flex gap-1.5 overflow-x-auto pb-1">
                   {(me.handM ?? []).map((inst) => (
@@ -1515,6 +1872,9 @@ export function DuelArena({
                       key={inst.instanceId}
                       cardId={inst.cardId}
                       compact
+                      draggable={!mustDiscardEnd}
+                      onDragStart={(e) => handleHandDragStart(e, inst, "M")}
+                      onDragEnd={handleHandDragEnd}
                       selected={
                         (pending?.kind === "SUMMON" || pending?.kind === "PLAY_ITEM") &&
                         pending.instanceId === inst.instanceId
@@ -1537,6 +1897,9 @@ export function DuelArena({
                       key={inst.instanceId}
                       cardId={inst.cardId}
                       compact
+                      draggable
+                      onDragStart={(e) => handleHandDragStart(e, inst, "A")}
+                      onDragEnd={handleHandDragEnd}
                       selected={pending?.kind === "PLAY_ITEM" && pending.instanceId === inst.instanceId}
                       onClick={() => handleHandClick(inst, "A")}
                       onInspect={() => setInspectedCardId(inst.cardId)}

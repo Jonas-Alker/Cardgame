@@ -853,6 +853,16 @@ function destroyItemZone(state: GameState, seat: PlayerSeat, zoneIndex: number, 
     owner: item.owner,
   });
 
+  // If Mirai Nikki or Shinigamiaugen left the field, hide opponent hand again unless another reveal Perma stays active
+  const destroyedName = getCard(item.cardId).name;
+  if (destroyedName === "Mirai Nikki" || destroyedName === "Shinigamiaugen") {
+    const stillRevealing =
+      hasActivePerma(state, seat, "Mirai Nikki") || hasActivePerma(state, seat, "Shinigamiaugen");
+    if (!stillRevealing) {
+      state.players[otherSeat(seat)].handRevealedToOpponent = false;
+    }
+  }
+
   for (const link of state.chain) {
     if (link.instanceId === item.instanceId) {
       link.destroyed = true;

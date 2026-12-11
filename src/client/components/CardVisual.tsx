@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type DragEvent } from "react";
 import { getCard } from "../../shared/cards";
 import type { BoardCharacter, CardDefinition } from "../../shared/types";
 import { ATTRIBUTE_STYLE, ITEM_STYLE, statusBadgeClass } from "../lib/theme";
@@ -9,6 +9,9 @@ interface CardTileProps {
   selected?: boolean;
   highlight?: "playable" | "target" | "danger" | null;
   compact?: boolean;
+  draggable?: boolean;
+  onDragStart?: (e: DragEvent<HTMLButtonElement>) => void;
+  onDragEnd?: (e: DragEvent<HTMLButtonElement>) => void;
   onClick?: () => void;
   onInspect?: () => void;
 }
@@ -19,6 +22,9 @@ export function CardTile({
   selected,
   highlight,
   compact,
+  draggable,
+  onDragStart,
+  onDragEnd,
   onClick,
   onInspect,
 }: CardTileProps) {
@@ -40,11 +46,16 @@ export function CardTile({
   return (
     <button
       type="button"
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       onClick={onClick}
       onMouseEnter={onInspect}
       className={`group relative flex flex-col justify-between rounded-xl border text-left transition-all bg-gradient-to-b overflow-hidden select-none ${
         isChar ? `${attrStyle!.bg} ${attrStyle!.border}` : `${itemStyle!.bg} ${itemStyle!.border}`
-      } ${ringClass} ${compact ? "w-28 h-36 p-1.5" : "w-32 h-44 p-2"} hover:brightness-110 cursor-pointer`}
+      } ${ringClass} ${compact ? "w-28 h-36 p-1.5" : "w-32 h-44 p-2"} hover:brightness-110 ${
+        draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
+      }`}
     >
       {/* Optional custom artwork from /public/cards/<cardId>.png */}
       {!imgFailed && (
