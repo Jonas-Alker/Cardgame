@@ -953,4 +953,34 @@ describe("Paket C: Boss Cards, Dynamic Moves & Triggers", () => {
     expect(state.activeSeat).toBe(0);
     expect(state.prioritySeat).toBe(0);
   });
+
+  it("hides both hands, decks, and private choices from spectators by default, with per-player opt-in", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    // Open a private choice for Player 0 (Zeitsprung)
+    const zeit = CARD_BY_NAME.get("zeitsprung")!;
+    state.players[0].handM.push({ instanceId: "spec-z", cardId: zeit.id, owner: 0 });
+    applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "spec-z", fromHand: "M" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    // Fair-Play default: spectator sees neither hand, neither deck, and no private choice options!
+    const specView = getClientView(state, "SPECTATOR", 2);
+    expect(specView.viewerRole).toBe("spectator");
+    expect(specView.spectatorCount).toBe(2);
+    expect(specView.players[0].handM).toBeNull();
+    expect(specView.players[1].handM).toBeNull();
+    expect(specView.players[0].mainDeck).toBeNull();
+    expect(specView.players[1].mainDeck).toBeNull();
+    expect(specView.pendingChoice).toBeNull();
+    expect(specView.pendingChoiceWaiting?.title).toContain("Zeitsprung");
+
+    // Player 0 opts in to show their hand to spectators -> only Player 0's hand becomes visible, decks stay hidden!
+    expect(applyAction(state, 0, { type: "SET_SPECTATOR_HAND", allow: true }).ok).toBe(true);
+    const optInView = getClientView(state, "SPECTATOR", 2);
+    expect(optInView.players[0].handM).not.toBeNull();
+    expect(optInView.players[1].handM).toBeNull();
+    expect(optInView.players[0].mainDeck).toBeNull();
+  });
 });

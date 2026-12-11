@@ -2,6 +2,7 @@ import {
   BookOpen,
   Cloud,
   Download,
+  Eye,
   FolderOpen,
   Layers,
   Lock,
@@ -45,6 +46,7 @@ interface LobbyViewProps {
   onSelectDeck: (id: string) => void;
   onCreateRoom: (mode: "online" | "hotseat", bestOf: 1 | 3) => Promise<void>;
   onJoinRoom: (roomCode: string) => void;
+  onSpectateRoom: (roomCode: string) => void;
   onHostLan: (bestOf: 1 | 3) => Promise<void>;
   onJoinLan: (hostIp: string, roomCode: string) => Promise<void>;
   onStopLanAndReturnOnline: () => Promise<void>;
@@ -67,6 +69,7 @@ export function LobbyView({
   onSelectDeck,
   onCreateRoom,
   onJoinRoom,
+  onSpectateRoom,
   onHostLan,
   onJoinLan,
   onStopLanAndReturnOnline,
@@ -408,13 +411,22 @@ export function LobbyView({
                 className="mt-3 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-center font-mono text-base font-bold tracking-widest text-white uppercase focus:border-sky-400 focus:outline-none"
               />
             </div>
-            <button
-              disabled={loading || joinCode.length < 4 || !validation.valid}
-              onClick={() => onJoinRoom(joinCode)}
-              className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-bold text-white shadow-lg shadow-sky-600/25 hover:bg-sky-500 disabled:opacity-40 cursor-pointer"
-            >
-              Beitreten
-            </button>
+            <div className="space-y-2">
+              <button
+                disabled={loading || joinCode.length < 4 || !validation.valid}
+                onClick={() => onJoinRoom(joinCode)}
+                className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-bold text-white shadow-lg shadow-sky-600/25 hover:bg-sky-500 disabled:opacity-40 cursor-pointer"
+              >
+                Als Spieler beitreten
+              </button>
+              <button
+                disabled={loading || joinCode.length < 4}
+                onClick={() => onSpectateRoom(joinCode)}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              >
+                <Eye className="h-3.5 w-3.5 text-sky-300" /> Als Zuschauer beitreten
+              </button>
+            </div>
           </div>
 
           {/* Solo / Hotseat Test Mode */}

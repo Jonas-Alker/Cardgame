@@ -211,7 +211,7 @@ export function App() {
   }
 
   const connectToRoom = useCallback(
-    (code: string, mode: "online" | "hotseat" = "online") => {
+    (code: string, mode: "online" | "hotseat" = "online", spectate = false) => {
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -227,6 +227,7 @@ export function App() {
         name: playerName || "Duellant",
         mode,
       });
+      if (spectate) params.set("spectate", "1");
       const socketUrl = wsUrl(`/api/rooms/${normalized}/ws?${params.toString()}`);
       const ws = new WebSocket(socketUrl);
       wsRef.current = ws;
@@ -234,16 +235,18 @@ export function App() {
       ws.onopen = () => {
         setScreen("duel");
         setLoading(false);
-        ws.send(
-          JSON.stringify({
-            type: "ACTION",
-            action: {
-              type: "SET_DECK",
-              deck: activeDeck,
-              playerName: playerName || "Duellant",
-            } satisfies GameAction,
-          })
-        );
+        if (!spectate) {
+          ws.send(
+            JSON.stringify({
+              type: "ACTION",
+              action: {
+                type: "SET_DECK",
+                deck: activeDeck,
+                playerName: playerName || "Duellant",
+              } satisfies GameAction,
+            })
+          );
+        }
       };
 
       ws.onmessage = (event) => {
@@ -270,7 +273,11 @@ export function App() {
 
       ws.onclose = (ev) => {
         if (ev.code === 1006 && !gameView) {
-          setError("Raum konnte nicht betreten werden (evtl. bereits voll).");
+          setError(
+            spectate
+              ? "Raum nicht gefunden – prüfe den Raumcode."
+              : "Raum konnte nicht betreten werden (evtl. bereits voll – nutze ‚Als Zuschauer beitreten‘)."
+          );
           setScreen("lobby");
         }
       };
@@ -281,8 +288,9 @@ export function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const inviteRoom = params.get("room");
+    const wantSpectate = params.get("spectate") === "1";
     if (inviteRoom && !roomCode) {
-      connectToRoom(inviteRoom, "online");
+      connectToRoom(inviteRoom, "online", wantSpectate);
       return;
     }
     if (params.get("lanHost") === "1" && !roomCode) {
@@ -438,7 +446,8 @@ export function App() {
           activeDeckId={activeDeck.id}
           onSelectDeck={handleSelectDeck}
           onCreateRoom={handleCreateRoom}
-          onJoinRoom={(code) => connectToRoom(code, "online")}
+          onJoinRoom={(code) => connectToRoom(code, "online", false)}
+          onSpectateRoom={(code) => connectToRoom(code, "online", true)}
           onHostLan={handleHostLanGame}
           onJoinLan={handleJoinLanGame}
           onStopLanAndReturnOnline={handleStopLanAndReturnOnline}

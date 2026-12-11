@@ -334,6 +334,7 @@ export interface PlayerState {
   interactedAnyThisTurn: boolean;
   mulliganDone: boolean;
   handRevealedToOpponent: boolean;
+  allowSpectatorHand: boolean;
 }
 
 export interface ChoiceOption {
@@ -454,12 +455,15 @@ export interface PlayerPublicView {
   keysLockedUntilTurn: number | null;
   mulliganDone: boolean;
   handRevealedToOpponent: boolean;
+  allowSpectatorHand: boolean;
 }
 
 export interface ClientGameView {
   roomCode: string;
   mode: "online" | "hotseat";
+  viewerRole: "player" | "spectator";
   viewerSeat: PlayerSeat;
+  spectatorCount: number;
   phase: GamePhase;
   turnNumber: number;
   activeSeat: PlayerSeat;
@@ -486,6 +490,7 @@ export interface ClientGameView {
 export type GameAction =
   | { type: "SET_DECK"; deck: DeckList; playerName?: string }
   | { type: "SET_READY"; ready: boolean }
+  | { type: "SET_SPECTATOR_HAND"; allow: boolean }
   | { type: "MULLIGAN"; keep: boolean }
   | { type: "CHOOSE_STARTER"; firstSeat: PlayerSeat }
   | { type: "PICK_ATTRIBUTES"; attributes: [Attribute, Attribute] }

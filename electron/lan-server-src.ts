@@ -11,7 +11,8 @@ import type { GameAction, GameState, PlayerSeat } from "../src/shared/types";
 interface ClientSocketMeta {
   ws: WebSocket;
   token: string;
-  seat: PlayerSeat;
+  role: "player" | "spectator";
+  seat: PlayerSeat | null;
   hotseatMode: boolean;
 }
 
@@ -104,14 +105,24 @@ function createRoom(code: string, mode: "online" | "hotseat", bestOf: 1 | 3): La
   };
 }
 
+function countRoomSpectators(room: LanRoom): number {
+  let count = 0;
+  for (const m of room.sockets) {
+    if (m.role === "spectator") count++;
+  }
+  return count;
+}
+
 function broadcastRoom(room: LanRoom) {
+  const specCount = countRoomSpectators(room);
   for (const meta of room.sockets) {
     if (meta.ws.readyState !== WebSocket.OPEN) continue;
+    const viewer = meta.role === "spectator" || meta.seat === null ? "SPECTATOR" : meta.seat;
     try {
       meta.ws.send(
         JSON.stringify({
           type: "STATE",
-          state: getClientView(room.state, meta.seat),
+          state: getClientView(room.state, viewer, specCount),
         })
       );
     } catch {
@@ -274,15 +285,25 @@ export async function startLanServer(opts: {
     const token = reqUrl.searchParams.get("token") || crypto.randomUUID();
     const playerName = (reqUrl.searchParams.get("name") || "").trim().slice(0, 24);
     const requestedMode = reqUrl.searchParams.get("mode") === "hotseat" ? "hotseat" : "online";
+    const wantSpectate = reqUrl.searchParams.get("spectate") === "1";
 
     let room = rooms.get(code);
     if (!room) {
+      if (wantSpectate) {
+        socket.write("HTTP/1.1 404 Not Found\r\n\r\nRaum existiert nicht.");
+        socket.destroy();
+        return;
+      }
       room = createRoom(code, requestedMode, 1);
       rooms.set(code, room);
     }
 
+    let role: "player" | "spectator" = "player";
     let assignedSeat: PlayerSeat | null = null;
-    if (room.state.mode === "hotseat") {
+    if (wantSpectate) {
+      role = "spectator";
+      assignedSeat = null;
+    } else if (room.state.mode === "hotseat") {
       assignedSeat = 0;
       room.state.players[0].connected = true;
       room.state.players[1].connected = true;
@@ -306,12 +327,14 @@ export async function startLanServer(opts: {
     }
 
     const finalRoom = room;
+    const finalRole = role;
     const finalSeat = assignedSeat;
 
     wss.handleUpgrade(request, socket, head, (ws) => {
       const meta: ClientSocketMeta = {
         ws,
         token,
+        role: finalRole,
         seat: finalSeat,
         hotseatMode: finalRoom.state.mode === "hotseat",
       };
@@ -332,6 +355,11 @@ export async function startLanServer(opts: {
           return;
         }
 
+        if (meta.role === "spectator" || meta.seat === null) {
+          ws.send(JSON.stringify({ type: "ERROR", error: "Zuschauer können keine Spielaktionen ausführen." }));
+          return;
+        }
+
         if (
           parsed.type === "SWITCH_HOTSEAT_SEAT" &&
           finalRoom.state.mode === "hotseat" &&
@@ -341,7 +369,7 @@ export async function startLanServer(opts: {
           ws.send(
             JSON.stringify({
               type: "STATE",
-              state: getClientView(finalRoom.state, meta.seat),
+              state: getClientView(finalRoom.state, meta.seat, countRoomSpectators(finalRoom)),
             })
           );
           return;
@@ -372,8 +400,14 @@ export async function startLanServer(opts: {
 
       ws.on("close", () => {
         finalRoom.sockets.delete(meta);
+        if (meta.role === "spectator" || meta.seat === null) {
+          broadcastRoom(finalRoom);
+          return;
+        }
         if (finalRoom.state.mode !== "hotseat") {
-          const stillConnected = Array.from(finalRoom.sockets).some((m) => m.seat === meta.seat);
+          const stillConnected = Array.from(finalRoom.sockets).some(
+            (m) => m.role !== "spectator" && m.seat === meta.seat
+          );
           if (!stillConnected) {
             finalRoom.state.players[meta.seat].connected = false;
             broadcastRoom(finalRoom);

@@ -5,7 +5,8 @@ import type { GameAction, GameState, PlayerSeat } from "../shared/types";
 
 interface SocketAttachment {
   token: string;
-  seat: PlayerSeat;
+  role: "player" | "spectator";
+  seat: PlayerSeat | null;
   hotseatMode: boolean;
 }
 
@@ -104,15 +105,23 @@ export class GameRoom extends DurableObject<Env> {
     const token = url.searchParams.get("token") || crypto.randomUUID();
     const playerName = (url.searchParams.get("name") || "").trim().slice(0, 24);
     const requestedMode = url.searchParams.get("mode") === "hotseat" ? "hotseat" : "online";
+    const wantSpectate = url.searchParams.get("spectate") === "1";
 
     if (!this.state) {
+      if (wantSpectate) {
+        return new Response("Raum existiert nicht.", { status: 404 });
+      }
       await this.initRoom(roomCode, requestedMode, 1);
     }
 
     const state = this.state!;
+    let role: "player" | "spectator" = "player";
     let assignedSeat: PlayerSeat | null = null;
 
-    if (state.mode === "hotseat") {
+    if (wantSpectate) {
+      role = "spectator";
+      assignedSeat = null;
+    } else if (state.mode === "hotseat") {
       assignedSeat = 0;
       state.players[0].connected = true;
       state.players[1].connected = true;
@@ -130,7 +139,7 @@ export class GameRoom extends DurableObject<Env> {
         assignedSeat = 1;
       } else {
         // Room already has 2 players
-        return new Response("Raum ist bereits voll (2/2 Spieler).", { status: 409 });
+        return new Response("Raum ist bereits voll (2/2 Spieler). Nutze 'Als Zuschauer beitreten'!", { status: 409 });
       }
       state.players[assignedSeat].connected = true;
       if (playerName) state.players[assignedSeat].name = playerName;
@@ -142,6 +151,7 @@ export class GameRoom extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server);
     const attachment: SocketAttachment = {
       token,
+      role,
       seat: assignedSeat,
       hotseatMode: state.mode === "hotseat",
     };
@@ -175,13 +185,19 @@ export class GameRoom extends DurableObject<Env> {
       return;
     }
 
+    // Spectators are strictly read-only!
+    if (attachment.role === "spectator" || attachment.seat === null) {
+      ws.send(JSON.stringify({ type: "ERROR", error: "Zuschauer können keine Spielaktionen ausführen." }));
+      return;
+    }
+
     if (parsed.type === "SWITCH_HOTSEAT_SEAT" && state.mode === "hotseat" && (parsed.seat === 0 || parsed.seat === 1)) {
       attachment.seat = parsed.seat;
       ws.serializeAttachment(attachment);
       ws.send(
         JSON.stringify({
           type: "STATE",
-          state: getClientView(state, attachment.seat),
+          state: getClientView(state, attachment.seat, this.countSpectators()),
         })
       );
       return;
@@ -216,18 +232,26 @@ export class GameRoom extends DurableObject<Env> {
   async webSocketClose(ws: WebSocket): Promise<void> {
     if (!this.state) this.loadFromSql();
     const attachment = ws.deserializeAttachment() as SocketAttachment | null;
-    if (!this.state || !attachment || this.state.mode === "hotseat") return;
+    if (!this.state || !attachment) return;
+
+    if (attachment.role === "spectator" || attachment.seat === null) {
+      // Update spectator count for remaining sockets
+      this.broadcastState(ws);
+      return;
+    }
+
+    if (this.state.mode === "hotseat") return;
 
     const stillConnected = this.ctx.getWebSockets().some((other) => {
       if (other === ws) return false;
       const att = other.deserializeAttachment() as SocketAttachment | null;
-      return att?.seat === attachment.seat;
+      return att?.role !== "spectator" && att?.seat === attachment.seat;
     });
 
     if (!stillConnected) {
       this.state.players[attachment.seat].connected = false;
       this.persist();
-      this.broadcastState();
+      this.broadcastState(ws);
     }
   }
 
@@ -235,16 +259,30 @@ export class GameRoom extends DurableObject<Env> {
     await this.webSocketClose(ws);
   }
 
-  private broadcastState() {
+  private countSpectators(excludeWs?: WebSocket): number {
+    let count = 0;
+    for (const sock of this.ctx.getWebSockets()) {
+      if (excludeWs && sock === excludeWs) continue;
+      const att = sock.deserializeAttachment() as SocketAttachment | null;
+      if (att?.role === "spectator") count++;
+    }
+    return count;
+  }
+
+  private broadcastState(excludeWs?: WebSocket) {
     if (!this.state) return;
+    const specCount = this.countSpectators(excludeWs);
     for (const ws of this.ctx.getWebSockets()) {
+      if (excludeWs && ws === excludeWs) continue;
       const attachment = ws.deserializeAttachment() as SocketAttachment | null;
       if (!attachment) continue;
+      const viewer =
+        attachment.role === "spectator" || attachment.seat === null ? "SPECTATOR" : attachment.seat;
       try {
         ws.send(
           JSON.stringify({
             type: "STATE",
-            state: getClientView(this.state, attachment.seat),
+            state: getClientView(this.state, viewer, specCount),
           })
         );
       } catch {

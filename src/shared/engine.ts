@@ -104,6 +104,7 @@ function createEmptyPlayer(seat: PlayerSeat, name: string): PlayerState {
     interactedAnyThisTurn: false,
     mulliganDone: false,
     handRevealedToOpponent: false,
+    allowSpectatorHand: false,
   };
 }
 
@@ -3027,6 +3028,7 @@ function applyActionCore(
   if (
     state.pendingChoice !== null &&
     action.type !== "RESOLVE_CHOICE" &&
+    action.type !== "SET_SPECTATOR_HAND" &&
     !action.type.startsWith("SANDBOX_")
   ) {
     return { ok: false, error: `Offene Auswahl erforderlich: ${state.pendingChoice.title}` };
@@ -3058,6 +3060,17 @@ function applyActionCore(
       if (state.players[0].ready && state.players[1].ready) {
         return startMatch(state, rng);
       }
+      return { ok: true };
+    }
+
+    case "SET_SPECTATOR_HAND": {
+      player.allowSpectatorHand = action.allow;
+      addLog(
+        state,
+        seat,
+        `👁️ ${player.name} hat seine Hand für Zuschauer ${action.allow ? "freigegeben" : "wieder verborgen"}.`,
+        "info"
+      );
       return { ok: true };
     }
 
@@ -5181,10 +5194,19 @@ function applyActionCore(
   }
 }
 
-export function getClientView(state: GameState, viewerSeat: PlayerSeat): ClientGameView {
+export function getClientView(
+  state: GameState,
+  viewer: PlayerSeat | "SPECTATOR",
+  spectatorCount = 0
+): ClientGameView {
+  const isSpectator = viewer === "SPECTATOR";
+  const resolvedSeat: PlayerSeat = isSpectator ? 0 : viewer;
+
   const toPublic = (p: PlayerState): PlayerPublicView => {
-    const isSelf = p.seat === viewerSeat;
-    const canSeeHand = isSelf || p.handRevealedToOpponent;
+    const isSelf = !isSpectator && p.seat === resolvedSeat;
+    const canSeeHand = isSpectator
+      ? p.handRevealedToOpponent || Boolean(p.allowSpectatorHand)
+      : isSelf || p.handRevealedToOpponent;
     return {
       seat: p.seat,
       name: p.name,
@@ -5218,13 +5240,16 @@ export function getClientView(state: GameState, viewerSeat: PlayerSeat): ClientG
       keysLockedUntilTurn: p.keysLockedUntilTurn,
       mulliganDone: p.mulliganDone,
       handRevealedToOpponent: p.handRevealedToOpponent,
+      allowSpectatorHand: Boolean(p.allowSpectatorHand),
     };
   };
 
   return {
     roomCode: state.roomCode,
     mode: state.mode,
-    viewerSeat,
+    viewerRole: isSpectator ? "spectator" : "player",
+    viewerSeat: resolvedSeat,
+    spectatorCount,
     phase: state.phase,
     turnNumber: state.turnNumber,
     activeSeat: state.activeSeat,
@@ -5241,10 +5266,13 @@ export function getClientView(state: GameState, viewerSeat: PlayerSeat): ClientG
     winReason: state.winReason,
     matchScore: state.matchScore,
     bestOf: state.bestOf,
-    peek: state.peek && state.peek.viewer === viewerSeat ? state.peek : null,
-    pendingChoice: state.pendingChoice && state.pendingChoice.seat === viewerSeat ? state.pendingChoice : null,
+    peek: !isSpectator && state.peek && state.peek.viewer === resolvedSeat ? state.peek : null,
+    pendingChoice:
+      !isSpectator && state.pendingChoice && state.pendingChoice.seat === resolvedSeat
+        ? state.pendingChoice
+        : null,
     pendingChoiceWaiting:
-      state.pendingChoice && state.pendingChoice.seat !== viewerSeat
+      state.pendingChoice && (isSpectator || state.pendingChoice.seat !== resolvedSeat)
         ? {
             id: state.pendingChoice.id,
             seat: state.pendingChoice.seat,

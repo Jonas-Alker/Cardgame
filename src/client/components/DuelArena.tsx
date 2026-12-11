@@ -146,10 +146,11 @@ export function DuelArena({
     }
   }, [selectedCharObj, inspectedCardId]);
 
-  const isMyTurn = view.activeSeat === mySeat;
-  const hasPriority = view.prioritySeat === mySeat;
-  const needsMyDraw = view.phase === "DRAW" && isMyTurn && !view.drawStepCompleted && hasPriority;
-  const mustDiscardEnd = view.phase === "END" && isMyTurn && (me.handM?.length ?? 0) > 5;
+  const isSpectator = view.viewerRole === "spectator";
+  const isMyTurn = !isSpectator && view.activeSeat === mySeat;
+  const hasPriority = !isSpectator && view.prioritySeat === mySeat;
+  const needsMyDraw = !isSpectator && view.phase === "DRAW" && isMyTurn && !view.drawStepCompleted && hasPriority;
+  const mustDiscardEnd = !isSpectator && view.phase === "END" && isMyTurn && (me.handM?.length ?? 0) > 5;
 
   // Optional Auto-Pass for reaction windows (never skips manual Draw or own Main/Battle turns)
   useEffect(() => {
@@ -523,6 +524,7 @@ export function DuelArena({
   function handleHandClick(inst: CardInstance, fromHand: DeckType) {
     setSelectedBoardChar(null);
     setInspectedCardId(inst.cardId);
+    if (isSpectator) return;
 
     if (mustDiscardEnd && fromHand === "M") {
       onAction({ type: "DISCARD_END_PHASE", instanceId: inst.instanceId });
@@ -694,9 +696,15 @@ export function DuelArena({
             <div>
               <div className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
                 {view.mode === "hotseat" ? "Solo-Test / Hotseat" : "Online-Lobby"} • Best of {view.bestOf}
+                {view.spectatorCount > 0 ? ` • 👁️ ${view.spectatorCount} Zuschauer` : ""}
               </div>
               <h2 className="text-2xl font-black text-white flex items-center gap-2 mt-0.5">
                 Raum <span className="font-mono text-sky-400 tracking-widest">{view.roomCode}</span>
+                {isSpectator && (
+                  <span className="rounded-full bg-sky-500/20 border border-sky-400/50 px-2.5 py-0.5 text-xs font-bold text-sky-200">
+                    👁️ Zuschauer
+                  </span>
+                )}
               </h2>
             </div>
             <div className="flex gap-2">
@@ -744,7 +752,7 @@ export function DuelArena({
           <div className="grid gap-4 sm:grid-cols-2">
             {([0, 1] as PlayerSeat[]).map((seat) => {
               const p = view.players[seat];
-              const canEdit = view.mode === "hotseat" || seat === mySeat;
+              const canEdit = !isSpectator && (view.mode === "hotseat" || seat === mySeat);
               return (
                 <div
                   key={seat}
@@ -817,7 +825,13 @@ export function DuelArena({
             })}
           </div>
 
-          {view.mode === "hotseat" && (
+          {isSpectator && (
+            <div className="rounded-xl border border-sky-500/40 bg-sky-950/30 px-4 py-2.5 text-xs text-sky-200 text-center">
+              👁️ Du schaust diesem Raum zu (Fair-Play: Hände &amp; Decks bleiben verdeckt, sofern ein Spieler sie nicht freigibt). Warte, bis beide Spieler bereit sind...
+            </div>
+          )}
+
+          {!isSpectator && view.mode === "hotseat" && (
             <button
               onClick={() => {
                 onAction({ type: "SET_READY", ready: true }, 0);
@@ -846,12 +860,13 @@ export function DuelArena({
       (summonCardDef !== null && neededFromAllowance <= me.hpAllowanceRemaining && totalCharHpPaid <= summonCardDef.hp));
 
   // Filter deck/graveyard search
+  const effectiveSearchTab = isSpectator && (deckSearchTab === "M" || deckSearchTab === "A") ? "G0" : deckSearchTab;
   const searchPool: CardInstance[] =
-    deckSearchTab === "M"
+    effectiveSearchTab === "M"
       ? me.mainDeck ?? []
-      : deckSearchTab === "A"
+      : effectiveSearchTab === "A"
         ? me.equipDeck ?? []
-        : deckSearchTab === "G0"
+        : effectiveSearchTab === "G0"
           ? view.players[0].graveyard
           : view.players[1].graveyard;
 
@@ -897,21 +912,36 @@ export function DuelArena({
 
         {/* Center priority status */}
         <div className="flex items-center gap-2 text-xs">
-          <span
-            className={`rounded-full px-3 py-1 font-bold border ${
-              hasPriority
-                ? "bg-emerald-500/20 text-emerald-200 border-emerald-500/50"
-                : "bg-slate-900 text-slate-400 border-slate-700"
-            }`}
-          >
-            {view.phase === "GAME_OVER"
-              ? `🏆 Sieger: ${view.players[view.winner!].name}`
-              : hasPriority
-                ? `🟢 Du bist dran (${me.name})`
-                : `⏳ Warte auf ${opp.name}`}
-          </span>
+          {isSpectator ? (
+            <span className="rounded-full px-3 py-1 font-bold border bg-sky-500/20 text-sky-200 border-sky-400/50">
+              👁️ Zuschauer-Modus (Nur Ansicht)
+            </span>
+          ) : (
+            <span
+              className={`rounded-full px-3 py-1 font-bold border ${
+                hasPriority
+                  ? "bg-emerald-500/20 text-emerald-200 border-emerald-500/50"
+                  : "bg-slate-900 text-slate-400 border-slate-700"
+              }`}
+            >
+              {view.phase === "GAME_OVER"
+                ? `🏆 Sieger: ${view.players[view.winner!].name}`
+                : hasPriority
+                  ? `🟢 Du bist dran (${me.name})`
+                  : `⏳ Warte auf ${opp.name}`}
+            </span>
+          )}
 
-          {view.mode === "hotseat" && (
+          {view.spectatorCount > 0 && (
+            <span
+              title="Aktive Zuschauer in diesem Raum"
+              className="rounded-full border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-[11px] font-bold text-sky-200"
+            >
+              👁️ {view.spectatorCount}
+            </span>
+          )}
+
+          {!isSpectator && view.mode === "hotseat" && (
             <button
               onClick={() => onSwitchHotseatSeat(oppSeat)}
               className="inline-flex items-center gap-1 rounded-lg border border-amber-500/50 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
@@ -953,6 +983,20 @@ export function DuelArena({
               />
             )}
           </div>
+          {!isSpectator && view.mode === "online" && (
+            <button
+              onClick={() => onAction({ type: "SET_SPECTATOR_HAND", allow: !me.allowSpectatorHand })}
+              title="Optional: Eigene Hand für Zuschauer sichtbar machen (Standard: geheim)"
+              className={`hidden md:inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold border cursor-pointer ${
+                me.allowSpectatorHand
+                  ? "bg-sky-600/30 border-sky-400 text-sky-200"
+                  : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {me.allowSpectatorHand ? "Hand: Offen" : "Hand: Geheim"}
+            </button>
+          )}
           <button
             onClick={onOpenRuleset}
             title="Regelwerk, Glossar & Banlist nachschlagen"
@@ -960,16 +1004,18 @@ export function DuelArena({
           >
             <BookOpen className="h-3.5 w-3.5" /> Regeln
           </button>
-          <button
-            onClick={() => setShowSandboxBar((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold border cursor-pointer ${
-              showSandboxBar
-                ? "bg-amber-600 border-amber-400 text-white"
-                : "bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800"
-            }`}
-          >
-            <Wrench className="h-3.5 w-3.5" /> Hybrid-Tools
-          </button>
+          {!isSpectator && (
+            <button
+              onClick={() => setShowSandboxBar((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold border cursor-pointer ${
+                showSandboxBar
+                  ? "bg-amber-600 border-amber-400 text-white"
+                  : "bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800"
+              }`}
+            >
+              <Wrench className="h-3.5 w-3.5" /> Hybrid-Tools
+            </button>
+          )}
         </div>
       </header>
 
@@ -1086,47 +1132,59 @@ export function DuelArena({
           {/* SETUP OVERLAYS (Mulligan, Starter, Attributes, Game Over, Peek) */}
           {view.phase === "SETUP_MULLIGAN" && (
             <div className="rounded-2xl border border-indigo-500/60 bg-slate-900/95 p-5 shadow-2xl space-y-3">
-              <h3 className="text-lg font-bold text-white">
-                Starthand & Mulligan ({me.name})
-              </h3>
-              <p className="text-xs text-slate-300">
-                Du hast 4 M-Deck-Karten und 1 A-Deck-Karte gezogen. Bei einem Mulligan mischst du alles zurück und ziehst 4 neue M-Deck-Karten.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {(me.handM ?? []).map((c) => (
-                  <CardTile key={c.instanceId} cardId={c.cardId} compact onInspect={() => setInspectedCardId(c.cardId)} />
-                ))}
-                {(me.handA ?? []).map((c) => (
-                  <CardTile key={c.instanceId} cardId={c.cardId} compact onInspect={() => setInspectedCardId(c.cardId)} />
-                ))}
-              </div>
-              {me.mulliganDone ? (
-                <div className="text-xs font-semibold text-emerald-300">
-                  ✓ Entscheidung gespeichert – warte auf {opp.name}...
-                  {view.mode === "hotseat" && (
-                    <button
-                      onClick={() => onSwitchHotseatSeat(oppSeat)}
-                      className="ml-3 rounded-lg bg-amber-600 px-3 py-1 text-white cursor-pointer"
-                    >
-                      Zu {opp.name} wechseln
-                    </button>
-                  )}
-                </div>
+              {isSpectator ? (
+                <>
+                  <h3 className="text-lg font-bold text-white">👁️ Mulligan-Phase</h3>
+                  <p className="text-xs text-slate-300">
+                    {view.players[0].name} ({view.players[0].mulliganDone ? "bereit" : "wählt..."}) &amp;{" "}
+                    {view.players[1].name} ({view.players[1].mulliganDone ? "bereit" : "wählt..."}) entscheiden über ihre Starthand.
+                  </p>
+                </>
               ) : (
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => onAction({ type: "MULLIGAN", keep: true })}
-                    className="rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white hover:bg-emerald-500 cursor-pointer"
-                  >
-                    ✓ Hand behalten
-                  </button>
-                  <button
-                    onClick={() => onAction({ type: "MULLIGAN", keep: false })}
-                    className="rounded-xl bg-amber-600 px-5 py-2 text-sm font-bold text-white hover:bg-amber-500 cursor-pointer"
-                  >
-                    🔄 Mulligan (4 neue M-Karten)
-                  </button>
-                </div>
+                <>
+                  <h3 className="text-lg font-bold text-white">
+                    Starthand & Mulligan ({me.name})
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    Du hast 4 M-Deck-Karten und 1 A-Deck-Karte gezogen. Bei einem Mulligan mischst du alles zurück und ziehst 4 neue M-Deck-Karten.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {(me.handM ?? []).map((c) => (
+                      <CardTile key={c.instanceId} cardId={c.cardId} compact onInspect={() => setInspectedCardId(c.cardId)} />
+                    ))}
+                    {(me.handA ?? []).map((c) => (
+                      <CardTile key={c.instanceId} cardId={c.cardId} compact onInspect={() => setInspectedCardId(c.cardId)} />
+                    ))}
+                  </div>
+                  {me.mulliganDone ? (
+                    <div className="text-xs font-semibold text-emerald-300">
+                      ✓ Entscheidung gespeichert – warte auf {opp.name}...
+                      {view.mode === "hotseat" && (
+                        <button
+                          onClick={() => onSwitchHotseatSeat(oppSeat)}
+                          className="ml-3 rounded-lg bg-amber-600 px-3 py-1 text-white cursor-pointer"
+                        >
+                          Zu {opp.name} wechseln
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex gap-3">
+                      <button
+                        onClick={() => onAction({ type: "MULLIGAN", keep: true })}
+                        className="rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white hover:bg-emerald-500 cursor-pointer"
+                      >
+                        ✓ Hand behalten
+                      </button>
+                      <button
+                        onClick={() => onAction({ type: "MULLIGAN", keep: false })}
+                        className="rounded-xl bg-amber-600 px-5 py-2 text-sm font-bold text-white hover:bg-amber-500 cursor-pointer"
+                      >
+                        🔄 Mulligan (4 neue M-Karten)
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -1134,7 +1192,7 @@ export function DuelArena({
           {view.phase === "SETUP_STARTER" && (
             <div className="rounded-2xl border border-amber-500/60 bg-slate-900/95 p-5 shadow-2xl space-y-3">
               <h3 className="text-lg font-bold text-white">🪙 Wer beginnt das Spiel?</h3>
-              {view.starterChooserSeat === mySeat ? (
+              {!isSpectator && view.starterChooserSeat === mySeat ? (
                 <div className="flex gap-3">
                   <button
                     onClick={() => onAction({ type: "CHOOSE_STARTER", firstSeat: mySeat })}
@@ -1150,7 +1208,9 @@ export function DuelArena({
                   </button>
                 </div>
               ) : (
-                <p className="text-sm text-slate-300">Warte auf die Wahl von {opp.name}...</p>
+                <p className="text-sm text-slate-300">
+                  Warte auf die Wahl von {view.players[view.starterChooserSeat].name}...
+                </p>
               )}
             </div>
           )}
@@ -1163,7 +1223,7 @@ export function DuelArena({
               <p className="text-xs text-slate-300">
                 In jeder deiner Main-Phasen darfst du 1 Charakter dieser beiden Attribute kostenlos beschwören (Gratisbeschwörung).
               </p>
-              {view.attributePickerSeat === mySeat ? (
+              {!isSpectator && view.attributePickerSeat === mySeat ? (
                 <>
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                     {ALL_ATTRIBUTES.map((attr) => {
@@ -1221,12 +1281,14 @@ export function DuelArena({
                 Matchstand: {view.players[0].name} {view.matchScore[0]} : {view.matchScore[1]} {view.players[1].name}
               </div>
               <div className="flex justify-center gap-3 pt-1">
-                <button
-                  onClick={() => onAction({ type: "START_REMATCH" })}
-                  className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-bold text-white hover:bg-indigo-500 cursor-pointer"
-                >
-                  🔄 Rematch starten
-                </button>
+                {!isSpectator && (
+                  <button
+                    onClick={() => onAction({ type: "START_REMATCH" })}
+                    className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-bold text-white hover:bg-indigo-500 cursor-pointer"
+                  >
+                    🔄 Rematch starten
+                  </button>
+                )}
                 <button
                   onClick={onLeave}
                   className="rounded-xl border border-slate-700 bg-slate-800 px-5 py-2 text-sm font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
@@ -1729,60 +1791,81 @@ export function DuelArena({
               </div>
             </div>
 
-            {/* My Hand Cards (M-Hand + A-Hand clearly separated) */}
-            <div className="flex flex-wrap gap-3">
-              <div className="flex-1 min-w-[260px]">
-                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300 mb-1">
-                  <span>
-                    Main-Hand ({me.handM?.length ?? 0}) – {me.name}
-                    {view.mode === "hotseat" ? " (aktive Hotseat-Ansicht)" : ""}
-                  </span>
-                  <span className="text-[10px] font-normal normal-case text-slate-400">
-                    Ziehen oder klicken zum Ausspielen
-                  </span>
+            {/* My Hand Cards (M-Hand + A-Hand; hidden backs for spectators unless player opted in) */}
+            {me.handM ? (
+              <div className="flex flex-wrap gap-3">
+                <div className="flex-1 min-w-[260px]">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300 mb-1">
+                    <span>
+                      Main-Hand ({me.handM.length}) – {me.name}
+                      {view.mode === "hotseat" && !isSpectator ? " (aktive Hotseat-Ansicht)" : ""}
+                    </span>
+                    {!isSpectator && (
+                      <span className="text-[10px] font-normal normal-case text-slate-400">
+                        Ziehen oder klicken zum Ausspielen
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex gap-1.5 overflow-x-auto pb-1">
+                    {me.handM.map((inst) => (
+                      <CardTile
+                        key={inst.instanceId}
+                        cardId={inst.cardId}
+                        compact
+                        draggable={!isSpectator && !mustDiscardEnd}
+                        onDragStart={isSpectator ? undefined : (e) => handleHandDragStart(e, inst, "M")}
+                        onDragEnd={isSpectator ? undefined : handleHandDragEnd}
+                        selected={
+                          !isSpectator &&
+                          (pending?.kind === "SUMMON" || pending?.kind === "PLAY_ITEM") &&
+                          pending.instanceId === inst.instanceId
+                        }
+                        highlight={mustDiscardEnd ? "target" : null}
+                        onClick={() => handleHandClick(inst, "M")}
+                        onInspect={() => setInspectedCardId(inst.cardId)}
+                      />
+                    ))}
+                  </div>
                 </div>
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
-                  {(me.handM ?? []).map((inst) => (
-                    <CardTile
-                      key={inst.instanceId}
-                      cardId={inst.cardId}
-                      compact
-                      draggable={!mustDiscardEnd}
-                      onDragStart={(e) => handleHandDragStart(e, inst, "M")}
-                      onDragEnd={handleHandDragEnd}
-                      selected={
-                        (pending?.kind === "SUMMON" || pending?.kind === "PLAY_ITEM") &&
-                        pending.instanceId === inst.instanceId
-                      }
-                      highlight={mustDiscardEnd ? "target" : null}
-                      onClick={() => handleHandClick(inst, "M")}
-                      onInspect={() => setInspectedCardId(inst.cardId)}
-                    />
-                  ))}
-                </div>
-              </div>
 
-              <div className="shrink-0">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300 mb-1">
-                  A-Hand ({me.handA?.length ?? 0}/3)
-                </div>
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
-                  {(me.handA ?? []).map((inst) => (
-                    <CardTile
-                      key={inst.instanceId}
-                      cardId={inst.cardId}
-                      compact
-                      draggable
-                      onDragStart={(e) => handleHandDragStart(e, inst, "A")}
-                      onDragEnd={handleHandDragEnd}
-                      selected={pending?.kind === "PLAY_ITEM" && pending.instanceId === inst.instanceId}
-                      onClick={() => handleHandClick(inst, "A")}
-                      onInspect={() => setInspectedCardId(inst.cardId)}
-                    />
-                  ))}
+                <div className="shrink-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300 mb-1">
+                    A-Hand ({me.handA?.length ?? 0}/3)
+                  </div>
+                  <div className="flex gap-1.5 overflow-x-auto pb-1">
+                    {(me.handA ?? []).map((inst) => (
+                      <CardTile
+                        key={inst.instanceId}
+                        cardId={inst.cardId}
+                        compact
+                        draggable={!isSpectator}
+                        onDragStart={isSpectator ? undefined : (e) => handleHandDragStart(e, inst, "A")}
+                        onDragEnd={isSpectator ? undefined : handleHandDragEnd}
+                        selected={!isSpectator && pending?.kind === "PLAY_ITEM" && pending.instanceId === inst.instanceId}
+                        onClick={() => handleHandClick(inst, "A")}
+                        onInspect={() => setInspectedCardId(inst.cardId)}
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 py-1">
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: me.handMCount }).map((_, i) => (
+                    <div key={`mm-${i}`} className="h-7 w-5 rounded border border-amber-500/40 bg-amber-950/60 text-[9px] flex items-center justify-center text-amber-300 font-bold">
+                      M
+                    </div>
+                  ))}
+                  {Array.from({ length: me.handACount }).map((_, i) => (
+                    <div key={`ma-${i}`} className="h-7 w-5 rounded border border-sky-400/50 bg-sky-950/60 text-[9px] flex items-center justify-center text-sky-300 font-bold">
+                      A
+                    </div>
+                  ))}
+                </div>
+                <span className="text-[10px] text-slate-500">Hand verdeckt (Fair-Play)</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1791,7 +1874,39 @@ export function DuelArena({
           {/* DEDICATED COMMAND & GUIDANCE DOCK (replaces cluttered middle bar) */}
           <div className="border-b border-slate-800 bg-slate-950/90 p-3 space-y-2.5">
             {/* Step-by-Step Guidance Box */}
-            {pending?.kind === "SUMMON" && summonCardDef ? (
+            {isSpectator ? (
+              <div className="rounded-xl border border-sky-500/50 bg-sky-950/30 p-2.5 space-y-2">
+                <div className="flex items-center justify-between text-xs font-extrabold text-sky-200">
+                  <span>👁️ Zuschauer-Modus</span>
+                  <span className="text-[11px] font-mono text-slate-300">
+                    Zug {view.turnNumber} • {view.phase}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-snug">
+                  Am Zug: <strong className="text-white">{view.players[view.activeSeat].name}</strong>
+                  {view.prioritySeat !== null && view.prioritySeat !== view.activeSeat
+                    ? ` (Reaktion: ${view.players[view.prioritySeat].name})`
+                    : ""}
+                  . Klicke auf beliebige Karten auf dem Feld oder im Friedhof für Details.
+                </p>
+                {view.chain.length > 0 && (
+                  <div className="space-y-1">
+                    {view.chain.map((link, idx) => (
+                      <div
+                        key={link.id}
+                        className={`rounded-lg px-2 py-1 text-[11px] font-semibold border ${
+                          link.negated || link.destroyed
+                            ? "bg-rose-950/70 border-rose-500/50 text-rose-300 line-through"
+                            : "bg-slate-900/90 border-violet-400/50 text-white"
+                        }`}
+                      >
+                        #{idx + 1} {link.label}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : pending?.kind === "SUMMON" && summonCardDef ? (
               <div className="rounded-xl border border-indigo-500/60 bg-indigo-950/40 p-2.5 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="font-extrabold text-indigo-200">
@@ -2130,8 +2245,14 @@ export function DuelArena({
                   {isMyTurn && hasPriority && view.chain.length === 0 && view.phase === "MAIN" && (
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
+                        disabled={!me.characters.some(Boolean)}
+                        title={
+                          me.characters.some(Boolean)
+                            ? "In die Battle-Phase wechseln"
+                            : "Du hast noch keinen Charakter auf dem Feld"
+                        }
                         onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "BATTLE" })}
-                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 py-2 text-xs font-extrabold text-white hover:bg-rose-500 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 py-2 text-xs font-extrabold text-white hover:bg-rose-500 disabled:opacity-35 cursor-pointer"
                       >
                         <Swords className="h-3.5 w-3.5" /> Battle-Phase
                       </button>
@@ -2196,7 +2317,7 @@ export function DuelArena({
                 )}
 
                 {/* Board Character Actions (Moves, Active Ability, optional Hybrid Sandbox Controls) */}
-                {selectedBoardChar && selectedCharObj && (selectedBoardChar.seat === mySeat || showSandboxBar) && (
+                {!isSpectator && selectedBoardChar && selectedCharObj && (selectedBoardChar.seat === mySeat || showSandboxBar) && (
                   <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3 space-y-3 text-xs">
                     {/* Battle Moves (only for own character in Battle Phase) */}
                     {selectedBoardChar.seat === mySeat && (
@@ -2533,41 +2654,45 @@ export function DuelArena({
             {sidebarTab === "zones" && (
               <div className="space-y-2.5 text-xs">
                 <div className="grid grid-cols-2 gap-1">
-                  <button
-                    onClick={() => setDeckSearchTab("M")}
-                    className={`rounded py-1 font-bold cursor-pointer ${
-                      deckSearchTab === "M" ? "bg-amber-600 text-white" : "bg-slate-800 text-slate-300"
-                    }`}
-                  >
-                    Mein M-Deck ({me.mainDeckCount})
-                  </button>
-                  <button
-                    onClick={() => setDeckSearchTab("A")}
-                    className={`rounded py-1 font-bold cursor-pointer ${
-                      deckSearchTab === "A" ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-300"
-                    }`}
-                  >
-                    Mein A-Deck ({me.equipDeckCount})
-                  </button>
+                  {!isSpectator && (
+                    <>
+                      <button
+                        onClick={() => setDeckSearchTab("M")}
+                        className={`rounded py-1 font-bold cursor-pointer ${
+                          effectiveSearchTab === "M" ? "bg-amber-600 text-white" : "bg-slate-800 text-slate-300"
+                        }`}
+                      >
+                        Mein M-Deck ({me.mainDeckCount})
+                      </button>
+                      <button
+                        onClick={() => setDeckSearchTab("A")}
+                        className={`rounded py-1 font-bold cursor-pointer ${
+                          effectiveSearchTab === "A" ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-300"
+                        }`}
+                      >
+                        Mein A-Deck ({me.equipDeckCount})
+                      </button>
+                    </>
+                  )}
                   <button
                     onClick={() => setDeckSearchTab(mySeat === 0 ? "G0" : "G1")}
                     className={`rounded py-1 font-bold cursor-pointer ${
-                      deckSearchTab === (mySeat === 0 ? "G0" : "G1")
+                      effectiveSearchTab === (mySeat === 0 ? "G0" : "G1")
                         ? "bg-indigo-600 text-white"
                         : "bg-slate-800 text-slate-300"
                     }`}
                   >
-                    Mein Friedhof ({me.graveyard.length})
+                    {isSpectator ? `${me.name} Friedhof` : "Mein Friedhof"} ({me.graveyard.length})
                   </button>
                   <button
                     onClick={() => setDeckSearchTab(oppSeat === 0 ? "G0" : "G1")}
                     className={`rounded py-1 font-bold cursor-pointer ${
-                      deckSearchTab === (oppSeat === 0 ? "G0" : "G1")
+                      effectiveSearchTab === (oppSeat === 0 ? "G0" : "G1")
                         ? "bg-rose-600 text-white"
                         : "bg-slate-800 text-slate-300"
                     }`}
                   >
-                    Gegner Friedhof ({opp.graveyard.length})
+                    {isSpectator ? `${opp.name} Friedhof` : "Gegner Friedhof"} ({opp.graveyard.length})
                   </button>
                 </div>
 
@@ -2582,8 +2707,8 @@ export function DuelArena({
                 <div className="space-y-1 max-h-[55vh] overflow-y-auto pr-1">
                   {filteredSearchPool.map((inst) => {
                     const card = getCard(inst.cardId);
-                    const isDeck = deckSearchTab === "M" || deckSearchTab === "A";
-                    const graveSeat: PlayerSeat = deckSearchTab === "G0" ? 0 : 1;
+                    const isDeck = effectiveSearchTab === "M" || effectiveSearchTab === "A";
+                    const graveSeat: PlayerSeat = effectiveSearchTab === "G0" ? 0 : 1;
                     return (
                       <div
                         key={inst.instanceId}
@@ -2596,6 +2721,7 @@ export function DuelArena({
                             {card.kind === "character" ? `${card.attribute} • ${card.hp} HP` : card.itemType}
                           </div>
                         </div>
+                        {!isSpectator && (
                         <div className="flex gap-1 shrink-0">
                           {isDeck ? (
                             <>
@@ -2603,7 +2729,7 @@ export function DuelArena({
                                 onClick={() =>
                                   onAction({
                                     type: "SANDBOX_SEARCH_DECK",
-                                    deck: deckSearchTab,
+                                    deck: effectiveSearchTab === "A" ? "A" : "M",
                                     instanceId: inst.instanceId,
                                     destination: "hand",
                                   })
@@ -2617,7 +2743,7 @@ export function DuelArena({
                                   onClick={() =>
                                     onAction({
                                       type: "SANDBOX_SEARCH_DECK",
-                                      deck: deckSearchTab,
+                                      deck: effectiveSearchTab === "A" ? "A" : "M",
                                       instanceId: inst.instanceId,
                                       destination: "field",
                                     })
@@ -2631,7 +2757,7 @@ export function DuelArena({
                                 onClick={() =>
                                   onAction({
                                     type: "SANDBOX_SEARCH_DECK",
-                                    deck: deckSearchTab,
+                                    deck: effectiveSearchTab === "A" ? "A" : "M",
                                     instanceId: inst.instanceId,
                                     destination: "graveyard",
                                   })
@@ -2687,6 +2813,7 @@ export function DuelArena({
                             </>
                           )}
                         </div>
+                        )}
                       </div>
                     );
                   })}
