@@ -194,9 +194,9 @@ export function LobbyView({
         )}
 
         {/* Profile & Deck Card */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 shadow-xl">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 shadow-xl space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                 Spielername im Match
               </label>
@@ -209,33 +209,43 @@ export function LobbyView({
                 placeholder="Dein Name..."
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                 Aktives Deck {authUser ? "(privat im Konto)" : "(lokal)"}
               </label>
-              <div className="flex gap-2">
-                <select
-                  value={activeDeck.id}
-                  onChange={(e) => onSelectDeck(e.target.value)}
-                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm font-medium text-white"
-                >
-                  {decks.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.mainDeck.length}M / {d.equipDeck.length}A)
-                    </option>
-                  ))}
-                </select>
-                <button
-                  onClick={onOpenDeckBuilder}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/50 bg-indigo-500/15 px-3.5 py-2.5 text-sm font-semibold text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
-                >
-                  <Layers className="h-4 w-4" /> Deckbuilder
-                </button>
-              </div>
-              {!validation.valid && (
-                <p className="mt-1 text-xs text-rose-400">⚠️ {validation.errors[0]}</p>
+              <select
+                value={activeDeck.id}
+                onChange={(e) => onSelectDeck(e.target.value)}
+                className="w-full min-w-0 truncate rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm font-medium text-white focus:border-indigo-500 focus:outline-none"
+              >
+                {decks.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({d.mainDeck.length}M / {d.equipDeck.length}A)
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/90 pt-3.5">
+            <div className="text-xs">
+              {validation.valid ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 px-3 py-1 font-semibold text-emerald-300">
+                  ✅ Turnierlegal • {activeDeck.mainDeck.length} Main / {activeDeck.equipDeck.length} A-Deck
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 border border-rose-500/40 px-3 py-1 font-semibold text-rose-300">
+                  ⚠️ {validation.errors[0]}
+                </span>
               )}
             </div>
+
+            <button
+              onClick={onOpenDeckBuilder}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:brightness-110 transition cursor-pointer shrink-0"
+            >
+              <Layers className="h-4 w-4" /> Deckbuilder & Kartendatenbank ({ALL_CARDS.length})
+            </button>
           </div>
         </div>
 
