@@ -2,6 +2,7 @@ import {
   BookOpen,
   Cloud,
   Download,
+  FolderOpen,
   Layers,
   Lock,
   LogIn,
@@ -15,10 +16,11 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Wifi,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ALL_CARDS, validateDeck } from "../../shared/cards";
-import { APP_VERSION } from "../../shared/version";
+import { APP_VERSION, GIT_SHA } from "../../shared/version";
 import type { DeckList } from "../../shared/types";
 import {
   applyAppUpdate,
@@ -27,7 +29,9 @@ import {
   getElectronAPI,
   getServerOrigin,
   isDesktopApp,
+  isLanOrigin,
   setServerOrigin,
+  type LanStatus,
   type UpdateCheckResult,
 } from "../lib/api";
 import { isSoundEnabled, playSound, setSoundEnabled } from "../lib/sound";
@@ -41,6 +45,11 @@ interface LobbyViewProps {
   onSelectDeck: (id: string) => void;
   onCreateRoom: (mode: "online" | "hotseat", bestOf: 1 | 3) => Promise<void>;
   onJoinRoom: (roomCode: string) => void;
+  onHostLan: (bestOf: 1 | 3) => Promise<void>;
+  onJoinLan: (hostIp: string, roomCode: string) => Promise<void>;
+  onStopLanAndReturnOnline: () => Promise<void>;
+  lanStatus: LanStatus | null;
+  localDecksPath: string | null;
   onOpenDeckBuilder: () => void;
   onOpenRuleset: () => void;
   onOpenAuth: (mode: "login" | "register") => void;
@@ -58,6 +67,11 @@ export function LobbyView({
   onSelectDeck,
   onCreateRoom,
   onJoinRoom,
+  onHostLan,
+  onJoinLan,
+  onStopLanAndReturnOnline,
+  lanStatus,
+  localDecksPath,
   onOpenDeckBuilder,
   onOpenRuleset,
   onOpenAuth,
@@ -66,8 +80,11 @@ export function LobbyView({
   loading,
 }: LobbyViewProps) {
   const [joinCode, setJoinCode] = useState("");
+  const [lanHostIp, setLanHostIp] = useState("");
+  const [lanJoinCode, setLanJoinCode] = useState("");
   const [bestOf, setBestOf] = useState<1 | 3>(1);
   const desktop = isDesktopApp();
+  const inLanMode = isLanOrigin();
   const [serverInput, setServerInput] = useState<string>(() => getServerOrigin() || window.location.origin);
   const [serverSaved, setServerSaved] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -123,6 +140,31 @@ export function LobbyView({
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" /> Jetzt aktualisieren
+            </button>
+          </div>
+        )}
+
+        {/* Active LAN Session Banner */}
+        {(inLanMode || lanStatus?.running) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/60 bg-amber-950/50 px-4 py-3 shadow-lg">
+            <div className="text-xs text-amber-100">
+              <strong className="text-amber-300">🏠 LAN-Modus aktiv</strong>{" "}
+              {lanStatus?.running && lanStatus.primaryUrl ? (
+                <>
+                  – Host erreichbar im WLAN unter{" "}
+                  <code className="rounded bg-slate-950 px-1.5 py-0.5 font-mono text-amber-200">
+                    {lanStatus.primaryUrl.replace(/^http:\/\//, "")}
+                  </code>
+                </>
+              ) : (
+                <>– Verbunden mit lokalem LAN-Server ({window.location.host})</>
+              )}
+            </div>
+            <button
+              onClick={() => void onStopLanAndReturnOnline()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
+            >
+              <Cloud className="h-3.5 w-3.5" /> Zurück zum Online-Server
             </button>
           </div>
         )}
@@ -276,6 +318,15 @@ export function LobbyView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {desktop && localDecksPath && (
+                <button
+                  onClick={() => void getElectronAPI()?.openDecksFolder?.()}
+                  title={`Lokale Deck-Datei: ${localDecksPath}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-slate-800 transition cursor-pointer shrink-0"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-amber-400" /> Lokale Decks
+                </button>
+              )}
               <button
                 onClick={onOpenRuleset}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-bold text-slate-200 hover:bg-slate-700 transition cursor-pointer shrink-0"
@@ -387,11 +438,84 @@ export function LobbyView({
           </div>
         </div>
 
+        {/* Built-in LAN Multiplayer Panel (Desktop .exe only!) */}
+        {desktop && (
+          <div className="rounded-2xl border border-amber-500/35 bg-gradient-to-r from-amber-950/35 via-slate-900/90 to-slate-900/90 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  <Wifi className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-white">LAN-Multiplayer (Ohne Internet)</h2>
+                  <p className="text-xs text-slate-300">
+                    Direkt im selben WLAN/LAN gegeneinander spielen – Decks werden lokal in <code className="text-amber-200">decks.json</code> gespeichert.
+                  </p>
+                </div>
+              </div>
+              {lanStatus?.running && lanStatus.primaryUrl && (
+                <span className="rounded-full bg-emerald-500/20 border border-emerald-400/50 px-3 py-1 text-xs font-mono font-bold text-emerald-200">
+                  Host aktiv: {lanStatus.primaryUrl.replace(/^http:\/\//, "")}
+                </span>
+              )}
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {/* Host LAN */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 flex flex-col justify-between gap-3">
+                <div className="text-xs text-slate-300 leading-relaxed">
+                  <strong className="text-amber-200">1. LAN-Spiel hosten:</strong> Startet automatisch einen lokalen Spielserver (Port 8787) auf diesem PC. Freunde im WLAN können per PC-App <em>oder</em> Browser beitreten.
+                </div>
+                <button
+                  disabled={loading || !validation.valid}
+                  onClick={() => void onHostLan(bestOf)}
+                  className="w-full rounded-xl bg-amber-600 py-2 text-xs font-extrabold text-white hover:bg-amber-500 disabled:opacity-40 cursor-pointer"
+                >
+                  🏠 LAN-Spiel hosten (Best of {bestOf})
+                </button>
+              </div>
+
+              {/* Join LAN */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2.5">
+                <div className="text-xs text-slate-300">
+                  <strong className="text-sky-200">2. LAN-Spiel beitreten:</strong> Host-IP + optional Raumcode eingeben.
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={lanHostIp}
+                    onChange={(e) => setLanHostIp(e.target.value)}
+                    placeholder="Host-IP (z.B. 192.168.178.42)"
+                    className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-white focus:border-sky-400 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={lanJoinCode}
+                    onChange={(e) => setLanJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+                    maxLength={10}
+                    placeholder="Code"
+                    className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-center text-xs font-mono font-bold text-white uppercase focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+                <button
+                  disabled={!lanHostIp.trim() || !validation.valid}
+                  onClick={() => void onJoinLan(lanHostIp, lanJoinCode)}
+                  className="w-full rounded-xl bg-sky-600 py-2 text-xs font-extrabold text-white hover:bg-sky-500 disabled:opacity-40 cursor-pointer"
+                >
+                  🔌 Per LAN verbinden
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Desktop .exe Server & Update Footer Bar */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-slate-400">
-              {desktop ? "🖥️ PC-App" : "🌐 Web-App"} <strong className="text-slate-200">v{APP_VERSION}</strong>
+              {desktop ? "🖥️ PC-App" : "🌐 Web-App"}{" "}
+              <strong className="text-slate-200">v{APP_VERSION}</strong>{" "}
+              <span className="font-mono text-[10px] text-slate-500">#{GIT_SHA}</span>
             </span>
             <button
               disabled={updateChecking}

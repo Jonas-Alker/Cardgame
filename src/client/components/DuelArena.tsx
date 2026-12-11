@@ -34,7 +34,7 @@ import {
   type StatusEffect,
 } from "../../shared/types";
 import { ATTRIBUTE_STYLE, ITEM_STYLE, statusBadgeClass } from "../lib/theme";
-import { shareRoomUrl } from "../lib/api";
+import { shareRoomUrl, type LanStatus } from "../lib/api";
 import {
   getSoundVolume,
   isSoundEnabled,
@@ -49,6 +49,7 @@ interface DuelArenaProps {
   decks: DeckList[];
   activeDeck: DeckList;
   playerName: string;
+  lanStatus?: LanStatus | null;
   error: string | null;
   onAction: (action: GameAction, explicitSeat?: PlayerSeat) => void;
   onSwitchHotseatSeat: (seat: PlayerSeat) => void;
@@ -88,6 +89,7 @@ export function DuelArena({
   decks,
   activeDeck,
   playerName,
+  lanStatus,
   error,
   onAction,
   onSwitchHotseatSeat,
@@ -246,7 +248,8 @@ export function DuelArena({
   }, [error, uiHint]);
 
   function copyRoomLink() {
-    const shareUrl = shareRoomUrl(view.roomCode);
+    const lanOrigin = lanStatus?.running && lanStatus.primaryUrl ? lanStatus.primaryUrl : null;
+    const shareUrl = shareRoomUrl(view.roomCode, lanOrigin);
     navigator.clipboard?.writeText(shareUrl).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
@@ -714,6 +717,23 @@ export function DuelArena({
               </button>
             </div>
           </div>
+
+          {lanStatus?.running && lanStatus.primaryUrl && view.mode === "online" && (
+            <div className="rounded-xl border border-amber-500/50 bg-amber-950/35 px-4 py-3 text-xs text-amber-100 space-y-1">
+              <div className="font-extrabold text-amber-300">🏠 LAN-Host aktiv (im selben WLAN/LAN spielbar)</div>
+              <div>
+                PC-App Host-IP:{" "}
+                <code className="rounded bg-slate-950 px-1.5 py-0.5 font-mono font-bold text-white">
+                  {lanStatus.primaryUrl.replace(/^http:\/\//, "")}
+                </code>{" "}
+                • Raumcode: <code className="rounded bg-slate-950 px-1.5 py-0.5 font-mono font-bold text-sky-300">{view.roomCode}</code>
+              </div>
+              <div className="text-[11px] text-amber-200/80">
+                Browser-Direktlink für Freunde ohne .exe:{" "}
+                <code className="font-mono text-white">{`${lanStatus.primaryUrl}/?room=${view.roomCode}`}</code>
+              </div>
+            </div>
+          )}
 
           {error && (
             <div className="rounded-xl border border-rose-500/50 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">

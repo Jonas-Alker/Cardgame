@@ -1,6 +1,6 @@
 {
   "name": "anime-tcg-arena",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Anime TCG Arena – Online Multiplayer Trading Card Game",
   "private": true,
   "type": "module",
@@ -8,15 +8,16 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:electron": "node scripts/build-electron.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
     "cf-typegen": "wrangler types",
     "deploy:dry": "npm run build && wrangler deploy --dry-run",
     "deploy": "npm run build && wrangler deploy",
-    "desktop:start": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win portable --publish never",
-    "dist:win:all": "npm run build && electron-builder --win portable nsis --publish never"
+    "desktop:start": "npm run build && npm run build:electron && electron .",
+    "dist:win": "npm run build && npm run build:electron && electron-builder --win portable --publish never",
+    "dist:win:all": "npm run build && npm run build:electron && electron-builder --win portable nsis --publish never"
   },
   "build": {
     "appId": "com.jonasalker.animetcgarena",
@@ -25,7 +26,7 @@
       "output": "release"
     },
     "files": [
-      "electron/**/*",
+      "electron/*.cjs",
       "build/icon.png",
       "dist/client/**/*",
       "package.json"
