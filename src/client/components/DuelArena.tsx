@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Check,
   Coins,
   Copy,
@@ -42,6 +43,7 @@ interface DuelArenaProps {
   error: string | null;
   onAction: (action: GameAction, explicitSeat?: PlayerSeat) => void;
   onSwitchHotseatSeat: (seat: PlayerSeat) => void;
+  onOpenRuleset: () => void;
   onLeave: () => void;
 }
 
@@ -80,6 +82,7 @@ export function DuelArena({
   error,
   onAction,
   onSwitchHotseatSeat,
+  onOpenRuleset,
   onLeave,
 }: DuelArenaProps) {
   const mySeat = view.viewerSeat;
@@ -528,6 +531,13 @@ export function DuelArena({
             className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
           >
             🪙
+          </button>
+          <button
+            onClick={onOpenRuleset}
+            title="Regelwerk, Glossar & Banlist nachschlagen"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-slate-800 cursor-pointer"
+          >
+            <BookOpen className="h-3.5 w-3.5" /> Regeln
           </button>
           <button
             onClick={() => setShowSandboxBar((v) => !v)}

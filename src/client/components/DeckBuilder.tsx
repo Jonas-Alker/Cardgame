@@ -20,6 +20,7 @@ import { ALL_ANIMES, ALL_CARDS, CARD_CATALOG, getCard, validateDeck } from "../.
 import { ALL_ATTRIBUTES, type Attribute, type CardDefinition, type DeckList } from "../../shared/types";
 import { ATTRIBUTE_STYLE, ITEM_STYLE } from "../lib/theme";
 import { CardDetailPanel } from "./CardVisual";
+import { RulesetContent } from "./RulesetView";
 
 interface DeckBuilderProps {
   authUser: string | null;
@@ -47,7 +48,7 @@ export function DeckBuilder({
   onOpenAuth,
   onBack,
 }: DeckBuilderProps) {
-  const [viewMode, setViewMode] = useState<"builder" | "glossary" | "banlist">("builder");
+  const [viewMode, setViewMode] = useState<"builder" | "rules" | "glossary" | "banlist">("builder");
   const [category, setCategory] = useState<BrowseCategory>("characters");
   const [selectedAnime, setSelectedAnime] = useState<string>(ALL_ANIMES[0] ?? "ALL");
   const [selectedAttr, setSelectedAttr] = useState<Attribute | "ALL">("ALL");
@@ -294,7 +295,17 @@ export function DeckBuilder({
                 : "bg-slate-900 text-slate-300 border border-slate-700"
             }`}
           >
-            Karten & Deck
+            Karten &amp; Deck
+          </button>
+          <button
+            onClick={() => setViewMode("rules")}
+            className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer ${
+              viewMode === "rules"
+                ? "bg-emerald-600 text-white"
+                : "bg-slate-900 text-slate-300 border border-slate-700"
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" /> Regelwerk
           </button>
           <button
             onClick={() => setViewMode("banlist")}
@@ -310,16 +321,20 @@ export function DeckBuilder({
             onClick={() => setViewMode("glossary")}
             className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer ${
               viewMode === "glossary"
-                ? "bg-emerald-600 text-white"
+                ? "bg-sky-600 text-white"
                 : "bg-slate-900 text-slate-300 border border-slate-700"
             }`}
           >
-            <BookOpen className="h-3.5 w-3.5" /> Glossar
+            Glossar
           </button>
         </div>
       </header>
 
-      {viewMode === "glossary" ? (
+      {viewMode === "rules" ? (
+        <div className="mx-auto w-full max-w-4xl p-6">
+          <RulesetContent initialTab="rules" />
+        </div>
+      ) : viewMode === "glossary" ? (
         <div className="mx-auto w-full max-w-4xl p-6">
           <h2 className="text-xl font-bold text-white mb-4">Glossar & Spielbegriffe</h2>
           <div className="grid gap-3 sm:grid-cols-2">

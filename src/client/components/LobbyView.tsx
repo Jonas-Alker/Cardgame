@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Cloud,
   Download,
   Layers,
@@ -38,6 +39,7 @@ interface LobbyViewProps {
   onCreateRoom: (mode: "online" | "hotseat", bestOf: 1 | 3) => Promise<void>;
   onJoinRoom: (roomCode: string) => void;
   onOpenDeckBuilder: () => void;
+  onOpenRuleset: () => void;
   onOpenAuth: (mode: "login" | "register") => void;
   onLogout: () => void;
   error: string | null;
@@ -54,6 +56,7 @@ export function LobbyView({
   onCreateRoom,
   onJoinRoom,
   onOpenDeckBuilder,
+  onOpenRuleset,
   onOpenAuth,
   onLogout,
   error,
@@ -240,12 +243,20 @@ export function LobbyView({
               )}
             </div>
 
-            <button
-              onClick={onOpenDeckBuilder}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:brightness-110 transition cursor-pointer shrink-0"
-            >
-              <Layers className="h-4 w-4" /> Deckbuilder & Kartendatenbank ({ALL_CARDS.length})
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={onOpenRuleset}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-bold text-slate-200 hover:bg-slate-700 transition cursor-pointer shrink-0"
+              >
+                <BookOpen className="h-4 w-4 text-emerald-400" /> Regelwerk
+              </button>
+              <button
+                onClick={onOpenDeckBuilder}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:brightness-110 transition cursor-pointer shrink-0"
+              >
+                <Layers className="h-4 w-4" /> Deckbuilder &amp; Karten ({ALL_CARDS.length})
+              </button>
+            </div>
           </div>
         </div>
 

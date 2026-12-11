@@ -4,6 +4,7 @@ import { AuthModal } from "./components/AuthModal";
 import { DeckBuilder } from "./components/DeckBuilder";
 import { DuelArena } from "./components/DuelArena";
 import { LobbyView } from "./components/LobbyView";
+import { RulesetModal } from "./components/RulesetView";
 import { apiUrl, wsUrl } from "./lib/api";
 import {
   apiDeleteDeck,
@@ -35,6 +36,7 @@ export function App() {
   const [authToken, setAuthToken] = useState<string | null>(() => loadAuthToken());
   const [authUser, setAuthUser] = useState<string | null>(null);
   const [authModalMode, setAuthModalMode] = useState<"login" | "register" | null>(null);
+  const [showRuleset, setShowRuleset] = useState(false);
   const [syncStatus, setSyncStatus] = useState<"local" | "saving" | "saved" | "error">("local");
 
   const [roomCode, setRoomCode] = useState<string | null>(null);
@@ -304,6 +306,7 @@ export function App() {
           error={error}
           onAction={sendAction}
           onSwitchHotseatSeat={switchHotseatSeat}
+          onOpenRuleset={() => setShowRuleset(true)}
           onLeave={handleLeaveRoom}
         />
       ) : (
@@ -317,6 +320,7 @@ export function App() {
           onCreateRoom={handleCreateRoom}
           onJoinRoom={(code) => connectToRoom(code, "online")}
           onOpenDeckBuilder={() => setScreen("deckbuilder")}
+          onOpenRuleset={() => setShowRuleset(true)}
           onOpenAuth={(mode) => setAuthModalMode(mode)}
           onLogout={handleLogout}
           error={error}
@@ -331,6 +335,8 @@ export function App() {
           onClose={() => setAuthModalMode(null)}
         />
       )}
+
+      {showRuleset && <RulesetModal onClose={() => setShowRuleset(false)} />}
     </>
   );
 }
