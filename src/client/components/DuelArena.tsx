@@ -1,0 +1,1933 @@
+import {
+  Check,
+  Coins,
+  Copy,
+  Dices,
+  Eye,
+  Heart,
+  LogOut,
+  RefreshCw,
+  ScrollText,
+  Search,
+  Shield,
+  Sparkles,
+  Swords,
+  Wrench,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { getCard, getCharacterCard, getItemCard } from "../../shared/cards";
+import { canCharacterAttackDirect, isItemQuickNow } from "../../shared/engine";
+import {
+  ALL_ATTRIBUTES,
+  ALL_STATUSES,
+  type Attribute,
+  type BoardCharacter,
+  type CardInstance,
+  type ClientGameView,
+  type DeckList,
+  type DeckType,
+  type GameAction,
+  type PlayerSeat,
+  type StatusEffect,
+} from "../../shared/types";
+import { ATTRIBUTE_STYLE, ITEM_STYLE, statusBadgeClass } from "../lib/theme";
+import { shareRoomUrl } from "../lib/api";
+import { CardDetailPanel, CardTile } from "./CardVisual";
+
+interface DuelArenaProps {
+  view: ClientGameView;
+  decks: DeckList[];
+  activeDeck: DeckList;
+  playerName: string;
+  error: string | null;
+  onAction: (action: GameAction, explicitSeat?: PlayerSeat) => void;
+  onSwitchHotseatSeat: (seat: PlayerSeat) => void;
+  onLeave: () => void;
+}
+
+type PendingIntent =
+  | null
+  | {
+      kind: "SUMMON";
+      instanceId: string;
+      cardId: string;
+      useFreeSummon: boolean;
+      hpPayments: Record<number, number>;
+    }
+  | {
+      kind: "PLAY_ITEM";
+      instanceId: string;
+      cardId: string;
+      fromHand: DeckType;
+      needsTarget: "equip" | "any" | "none";
+    }
+  | {
+      kind: "USE_MOVE";
+      charZone: number;
+      moveIndex: number;
+    }
+  | {
+      kind: "SWAP_CHAR";
+      targetSeat: PlayerSeat;
+      fromIndex: number;
+    };
+
+export function DuelArena({
+  view,
+  decks,
+  activeDeck,
+  playerName,
+  error,
+  onAction,
+  onSwitchHotseatSeat,
+  onLeave,
+}: DuelArenaProps) {
+  const mySeat = view.viewerSeat;
+  const oppSeat: PlayerSeat = mySeat === 0 ? 1 : 0;
+  const me = view.players[mySeat];
+  const opp = view.players[oppSeat];
+
+  const [copied, setCopied] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<"inspect" | "log" | "zones">("inspect");
+  const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
+  const [selectedBoardChar, setSelectedBoardChar] = useState<{ seat: PlayerSeat; zone: number } | null>(null);
+  const [pending, setPending] = useState<PendingIntent>(null);
+  const [pickedAttrs, setPickedAttrs] = useState<Attribute[]>([]);
+  const [noteInput, setNoteInput] = useState("");
+  const [deckSearchTab, setDeckSearchTab] = useState<"M" | "A" | "G0" | "G1">("M");
+  const [deckSearchQuery, setDeckSearchQuery] = useState("");
+  const [annihilateName, setAnnihilateName] = useState("");
+  const [showSandboxBar, setShowSandboxBar] = useState(false);
+
+  const selectedCharObj: BoardCharacter | null = selectedBoardChar
+    ? view.players[selectedBoardChar.seat].characters[selectedBoardChar.zone]
+    : null;
+
+  const activeInspectedCard = useMemo(() => {
+    const id = selectedCharObj?.cardId ?? inspectedCardId;
+    if (!id) return null;
+    try {
+      return getCard(id);
+    } catch {
+      return null;
+    }
+  }, [selectedCharObj, inspectedCardId]);
+
+  const isMyTurn = view.activeSeat === mySeat;
+  const hasPriority = view.prioritySeat === mySeat;
+  const mustDiscardEnd = view.phase === "END" && isMyTurn && (me.handM?.length ?? 0) > 5;
+
+  function copyRoomLink() {
+    const shareUrl = shareRoomUrl(view.roomCode);
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }
+
+  function handleHandClick(inst: CardInstance, fromHand: DeckType) {
+    setSelectedBoardChar(null);
+    setInspectedCardId(inst.cardId);
+
+    if (mustDiscardEnd && fromHand === "M") {
+      onAction({ type: "DISCARD_END_PHASE", instanceId: inst.instanceId });
+      return;
+    }
+
+    const card = getCard(inst.cardId);
+    if (card.kind === "character") {
+      if (view.phase === "MAIN" && isMyTurn && hasPriority && view.chain.length === 0) {
+        const charAttrs = [card.attribute, ...card.secondaryAttributes];
+        const canFree = !me.freeSummonUsed && charAttrs.some((a) => me.chosenAttributes.includes(a));
+        setPending({
+          kind: "SUMMON",
+          instanceId: inst.instanceId,
+          cardId: inst.cardId,
+          useFreeSummon: canFree,
+          hpPayments: {},
+        });
+      }
+      return;
+    }
+
+    // Item card
+    const quick = isItemQuickNow(
+      {
+        ...me,
+        deckList: null,
+        mainDeck: [],
+        equipDeck: [],
+        handM: [],
+        handA: [],
+      },
+      inst.cardId
+    );
+    const canPlayNow =
+      hasPriority &&
+      (isMyTurn
+        ? quick || (view.phase === "MAIN" && view.chain.length === 0)
+        : quick);
+
+    if (!canPlayNow) return;
+
+    if (card.itemType === "Equip") {
+      setPending({
+        kind: "PLAY_ITEM",
+        instanceId: inst.instanceId,
+        cardId: inst.cardId,
+        fromHand,
+        needsTarget: "equip",
+      });
+    } else {
+      setPending({
+        kind: "PLAY_ITEM",
+        instanceId: inst.instanceId,
+        cardId: inst.cardId,
+        fromHand,
+        needsTarget: "any",
+      });
+    }
+  }
+
+  function handleBoardCharClick(seat: PlayerSeat, zone: number) {
+    const char = view.players[seat].characters[zone];
+
+    // 1. Summon into empty own zone
+    if (pending?.kind === "SUMMON" && seat === mySeat && char === null) {
+      const payments = Object.entries(pending.hpPayments)
+        .filter(([, amt]) => amt > 0)
+        .map(([z, amount]) => ({ zoneIndex: Number(z), amount }));
+      onAction({
+        type: "SUMMON_CHARACTER",
+        instanceId: pending.instanceId,
+        zoneIndex: zone,
+        useFreeSummon: pending.useFreeSummon,
+        hpPayments: pending.useFreeSummon ? undefined : payments,
+      });
+      setPending(null);
+      return;
+    }
+
+    // 2. Equip onto own character
+    if (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "equip" && seat === mySeat && char !== null) {
+      onAction({
+        type: "PLAY_ITEM",
+        instanceId: pending.instanceId,
+        fromHand: pending.fromHand,
+        equipTargetZone: zone,
+      });
+      setPending(null);
+      return;
+    }
+
+    // 3. Targeted item activation
+    if (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any" && char !== null) {
+      onAction({
+        type: "PLAY_ITEM",
+        instanceId: pending.instanceId,
+        fromHand: pending.fromHand,
+        targetSeat: seat,
+        targetZone: zone,
+      });
+      setPending(null);
+      return;
+    }
+
+    // 4. Use Move targeting character
+    if (pending?.kind === "USE_MOVE" && char !== null) {
+      onAction({
+        type: "USE_MOVE",
+        charZone: pending.charZone,
+        moveIndex: pending.moveIndex,
+        targetSeat: seat,
+        targetZone: zone,
+      });
+      setPending(null);
+      return;
+    }
+
+    // 5. Sandbox swap zones (Room / Mirror Shift)
+    if (pending?.kind === "SWAP_CHAR" && seat === pending.targetSeat) {
+      onAction({
+        type: "SANDBOX_SWAP_ZONES",
+        targetSeat: seat,
+        zoneKind: "character",
+        fromIndex: pending.fromIndex,
+        toIndex: zone,
+      });
+      setPending(null);
+      return;
+    }
+
+    // Normal inspect / select
+    if (char) {
+      setSelectedBoardChar({ seat, zone });
+      setInspectedCardId(char.cardId);
+      setNoteInput(char.notes);
+      setSidebarTab("inspect");
+    }
+  }
+
+  function handleBoardItemClick(seat: PlayerSeat, zone: number) {
+    const item = view.players[seat].items[zone];
+    if (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any" && item !== null) {
+      onAction({
+        type: "PLAY_ITEM",
+        instanceId: pending.instanceId,
+        fromHand: pending.fromHand,
+        targetSeat: seat,
+        targetZone: zone,
+      });
+      setPending(null);
+      return;
+    }
+    if (item) {
+      setSelectedBoardChar(null);
+      setInspectedCardId(item.cardId);
+      setSidebarTab("inspect");
+    }
+  }
+
+  // Waiting / Lobby Room before Match starts
+  if (view.phase === "WAITING") {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900/85 p-6 space-y-5 shadow-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
+                {view.mode === "hotseat" ? "Solo-Test / Hotseat" : "Online-Lobby"} • Best of {view.bestOf}
+              </div>
+              <h2 className="text-2xl font-black text-white flex items-center gap-2 mt-0.5">
+                Raum <span className="font-mono text-sky-400 tracking-widest">{view.roomCode}</span>
+              </h2>
+            </div>
+            <div className="flex gap-2">
+              {view.mode === "online" && (
+                <button
+                  onClick={copyRoomLink}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/50 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 cursor-pointer"
+                >
+                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                  {copied ? "Link kopiert!" : "Einladungslink kopieren"}
+                </button>
+              )}
+              <button
+                onClick={onLeave}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" /> Verlassen
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="rounded-xl border border-rose-500/50 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+              {error}
+            </div>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            {([0, 1] as PlayerSeat[]).map((seat) => {
+              const p = view.players[seat];
+              const canEdit = view.mode === "hotseat" || seat === mySeat;
+              return (
+                <div
+                  key={seat}
+                  className={`rounded-xl border p-4 space-y-3 ${
+                    p.ready
+                      ? "border-emerald-500/60 bg-emerald-950/25"
+                      : "border-slate-700 bg-slate-950/70"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-xs text-slate-400">Spieler {seat + 1}</div>
+                      <div className="text-base font-bold text-white">{p.name}</div>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        p.connected
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                          : "bg-slate-800 text-slate-400 border border-slate-700"
+                      }`}
+                    >
+                      {p.connected ? "Verbunden" : "Wartet..."}
+                    </span>
+                  </div>
+
+                  <div className="text-xs text-slate-300">
+                    Deck: <strong className="text-indigo-300">{p.deckName || "Kein Deck"}</strong>
+                  </div>
+
+                  {canEdit && (
+                    <div className="space-y-2 pt-1">
+                      <select
+                        defaultValue={activeDeck.id}
+                        onChange={(e) => {
+                          const found = decks.find((d) => d.id === e.target.value);
+                          if (found) {
+                            onAction(
+                              {
+                                type: "SET_DECK",
+                                deck: found,
+                                playerName: seat === mySeat ? playerName : p.name,
+                              },
+                              seat
+                            );
+                          }
+                        }}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                      >
+                        {decks.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.mainDeck.length}M / {d.equipDeck.length}A)
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        onClick={() => onAction({ type: "SET_READY", ready: !p.ready }, seat)}
+                        className={`w-full rounded-xl py-2 text-xs font-bold cursor-pointer ${
+                          p.ready
+                            ? "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                            : "bg-emerald-600 text-white hover:bg-emerald-500"
+                        }`}
+                      >
+                        {p.ready ? "✓ Bereit (Abbrechen)" : "Bereit machen"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {view.mode === "hotseat" && (
+            <button
+              onClick={() => {
+                onAction({ type: "SET_READY", ready: true }, 0);
+                onAction({ type: "SET_READY", ready: true }, 1);
+              }}
+              className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-500 cursor-pointer"
+            >
+              ⚔️ Beide bereit & Duell sofort starten
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Helper for Summon HP calculator
+  const summonCardDef = pending?.kind === "SUMMON" ? getCharacterCard(pending.cardId) : null;
+  const totalCharHpPaid =
+    pending?.kind === "SUMMON"
+      ? Object.values(pending.hpPayments).reduce((a, b) => a + b, 0)
+      : 0;
+  const neededFromAllowance = summonCardDef ? Math.max(0, summonCardDef.hp - totalCharHpPaid) : 0;
+  const summonPaymentValid =
+    pending?.kind === "SUMMON" &&
+    (pending.useFreeSummon ||
+      (summonCardDef !== null && neededFromAllowance <= me.hpAllowanceRemaining && totalCharHpPaid <= summonCardDef.hp));
+
+  // Filter deck/graveyard search
+  const searchPool: CardInstance[] =
+    deckSearchTab === "M"
+      ? me.mainDeck ?? []
+      : deckSearchTab === "A"
+        ? me.equipDeck ?? []
+        : deckSearchTab === "G0"
+          ? view.players[0].graveyard
+          : view.players[1].graveyard;
+
+  const filteredSearchPool = searchPool.filter((c) =>
+    getCard(c.cardId).name.toLowerCase().includes(deckSearchQuery.trim().toLowerCase())
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100">
+      {/* Top Arena Header */}
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950/95 px-3 py-2 backdrop-blur">
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={onLeave}
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
+          >
+            ← Lobby
+          </button>
+          <button
+            onClick={copyRoomLink}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold text-sky-300 hover:bg-slate-800 cursor-pointer"
+          >
+            {view.roomCode} {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+          </button>
+
+          <div className="hidden sm:flex items-center gap-1 rounded-lg bg-slate-900 px-2 py-1 text-xs border border-slate-800">
+            <span className="font-bold text-indigo-300">Zug {view.turnNumber}</span>
+            <span className="text-slate-600">|</span>
+            {(["DRAW", "MAIN", "BATTLE", "END"] as const).map((ph) => (
+              <span
+                key={ph}
+                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                  view.phase === ph
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-500"
+                }`}
+              >
+                {ph}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Center priority status */}
+        <div className="flex items-center gap-2 text-xs">
+          <span
+            className={`rounded-full px-3 py-1 font-bold border ${
+              hasPriority
+                ? "bg-emerald-500/20 text-emerald-200 border-emerald-500/50"
+                : "bg-slate-900 text-slate-400 border-slate-700"
+            }`}
+          >
+            {view.phase === "GAME_OVER"
+              ? `🏆 Sieger: ${view.players[view.winner!].name}`
+              : hasPriority
+                ? `🟢 Du bist dran (${me.name})`
+                : `⏳ Warte auf ${opp.name}`}
+          </span>
+
+          {view.mode === "hotseat" && (
+            <button
+              onClick={() => onSwitchHotseatSeat(oppSeat)}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/50 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Wechsel zu {opp.name}
+            </button>
+          )}
+        </div>
+
+        {/* Right quick tools */}
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => onAction({ type: "SANDBOX_ROLL_DIE", sides: 6 })}
+            title="Würfel 1-6 (Momobami etc.)"
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+          >
+            🎲 W6
+          </button>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_ROLL_DIE", sides: 9 })}
+            title="Würfel 1-9 (Kyte Crazy Slots)"
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+          >
+            🎲 W9
+          </button>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_FLIP_COIN" })}
+            title="Münze werfen (Gambler / Kakegurui)"
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+          >
+            🪙
+          </button>
+          <button
+            onClick={() => setShowSandboxBar((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold border cursor-pointer ${
+              showSandboxBar
+                ? "bg-amber-600 border-amber-400 text-white"
+                : "bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800"
+            }`}
+          >
+            <Wrench className="h-3.5 w-3.5" /> Hybrid-Tools
+          </button>
+        </div>
+      </header>
+
+      {/* Expandable Hybrid Sandbox Bar */}
+      {showSandboxBar && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-950/25 px-3 py-2 text-xs">
+          <span className="font-bold text-amber-300">Hybrid-Werkzeuge:</span>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_DRAW", deck: "M" })}
+            className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
+          >
+            +1 M-Karte ziehen
+          </button>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_DRAW", deck: "A" })}
+            className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
+          >
+            +1 A-Karte ziehen
+          </button>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_MILL", deck: "M", count: 1 })}
+            className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
+          >
+            Mill 1 M
+          </button>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_PEEK_TOP", targetSeat: mySeat, deck: "M", count: 3 })}
+            className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
+          >
+            👁️ Top 3 eigenes M-Deck
+          </button>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_PEEK_TOP", targetSeat: oppSeat, deck: "M", count: 1 })}
+            className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
+          >
+            👁️ Top 1 Gegner M-Deck
+          </button>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_TOGGLE_REVEAL_HAND", targetSeat: oppSeat })}
+            className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
+          >
+            <Eye className="inline h-3 w-3 mr-1" />
+            Gegner-Hand {opp.handRevealedToOpponent ? "verdecken" : "aufdecken"}
+          </button>
+          <div className="flex items-center gap-1 ml-auto">
+            <span className="text-slate-400">LP:</span>
+            <button
+              onClick={() => onAction({ type: "SANDBOX_ADJUST_LP", targetSeat: mySeat, delta: -1 })}
+              className="rounded bg-rose-950 border border-rose-700 px-1.5 py-0.5 text-rose-200 cursor-pointer"
+            >
+              Ich −1
+            </button>
+            <button
+              onClick={() => onAction({ type: "SANDBOX_ADJUST_LP", targetSeat: mySeat, delta: 1 })}
+              className="rounded bg-emerald-950 border border-emerald-700 px-1.5 py-0.5 text-emerald-200 cursor-pointer"
+            >
+              Ich +1
+            </button>
+            <button
+              onClick={() => onAction({ type: "SANDBOX_ADJUST_LP", targetSeat: oppSeat, delta: -1 })}
+              className="rounded bg-rose-950 border border-rose-700 px-1.5 py-0.5 text-rose-200 cursor-pointer"
+            >
+              Gegner −1
+            </button>
+            <input
+              type="text"
+              value={annihilateName}
+              onChange={(e) => setAnnihilateName(e.target.value)}
+              placeholder="Vernichtung: Kartenname"
+              className="ml-2 w-40 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs text-white"
+            />
+            <button
+              disabled={!annihilateName.trim()}
+              onClick={() => {
+                onAction({ type: "SANDBOX_ANNIHILATE", cardName: annihilateName.trim() });
+                setAnnihilateName("");
+              }}
+              className="rounded bg-rose-700 px-2 py-0.5 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
+            >
+              Vernichten
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="bg-rose-950/80 border-b border-rose-600/60 px-4 py-1.5 text-xs font-semibold text-rose-200 text-center">
+          ⚠️ {error}
+        </div>
+      )}
+
+      {/* Main Split: Arena (Left 8-9 cols) + Inspector/Log/Zones (Right 3-4 cols) */}
+      <div className="grid flex-1 grid-cols-1 xl:grid-cols-12 overflow-hidden">
+        {/* PLAYMAT */}
+        <div className="xl:col-span-8 2xl:col-span-9 flex flex-col justify-between gap-2 p-3 overflow-y-auto relative">
+          {/* SETUP OVERLAYS (Mulligan, Starter, Attributes, Game Over, Peek) */}
+          {view.phase === "SETUP_MULLIGAN" && (
+            <div className="rounded-2xl border border-indigo-500/60 bg-slate-900/95 p-5 shadow-2xl space-y-3">
+              <h3 className="text-lg font-bold text-white">
+                Starthand & Mulligan ({me.name})
+              </h3>
+              <p className="text-xs text-slate-300">
+                Du hast 4 M-Deck-Karten und 1 A-Deck-Karte gezogen. Bei einem Mulligan mischst du alles zurück und ziehst 4 neue M-Deck-Karten.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(me.handM ?? []).map((c) => (
+                  <CardTile key={c.instanceId} cardId={c.cardId} compact onInspect={() => setInspectedCardId(c.cardId)} />
+                ))}
+                {(me.handA ?? []).map((c) => (
+                  <CardTile key={c.instanceId} cardId={c.cardId} compact onInspect={() => setInspectedCardId(c.cardId)} />
+                ))}
+              </div>
+              {me.mulliganDone ? (
+                <div className="text-xs font-semibold text-emerald-300">
+                  ✓ Entscheidung gespeichert – warte auf {opp.name}...
+                  {view.mode === "hotseat" && (
+                    <button
+                      onClick={() => onSwitchHotseatSeat(oppSeat)}
+                      className="ml-3 rounded-lg bg-amber-600 px-3 py-1 text-white cursor-pointer"
+                    >
+                      Zu {opp.name} wechseln
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => onAction({ type: "MULLIGAN", keep: true })}
+                    className="rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white hover:bg-emerald-500 cursor-pointer"
+                  >
+                    ✓ Hand behalten
+                  </button>
+                  <button
+                    onClick={() => onAction({ type: "MULLIGAN", keep: false })}
+                    className="rounded-xl bg-amber-600 px-5 py-2 text-sm font-bold text-white hover:bg-amber-500 cursor-pointer"
+                  >
+                    🔄 Mulligan (4 neue M-Karten)
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {view.phase === "SETUP_STARTER" && (
+            <div className="rounded-2xl border border-amber-500/60 bg-slate-900/95 p-5 shadow-2xl space-y-3">
+              <h3 className="text-lg font-bold text-white">🪙 Wer beginnt das Spiel?</h3>
+              {view.starterChooserSeat === mySeat ? (
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => onAction({ type: "CHOOSE_STARTER", firstSeat: mySeat })}
+                    className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-500 cursor-pointer"
+                  >
+                    Ich beginne ({me.name})
+                  </button>
+                  <button
+                    onClick={() => onAction({ type: "CHOOSE_STARTER", firstSeat: oppSeat })}
+                    className="rounded-xl bg-slate-800 border border-slate-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-700 cursor-pointer"
+                  >
+                    {opp.name} beginnt
+                  </button>
+                </div>
+              ) : (
+                <p className="text-sm text-slate-300">Warte auf die Wahl von {opp.name}...</p>
+              )}
+            </div>
+          )}
+
+          {view.phase === "SETUP_ATTRIBUTES" && (
+            <div className="rounded-2xl border border-sky-500/60 bg-slate-900/95 p-5 shadow-2xl space-y-3">
+              <h3 className="text-lg font-bold text-white">
+                Wähle deine 2 Attribute ({view.players[view.attributePickerSeat].name})
+              </h3>
+              <p className="text-xs text-slate-300">
+                In jeder deiner Main-Phasen darfst du 1 Charakter dieser beiden Attribute kostenlos beschwören (Gratisbeschwörung).
+              </p>
+              {view.attributePickerSeat === mySeat ? (
+                <>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                    {ALL_ATTRIBUTES.map((attr) => {
+                      const active = pickedAttrs.includes(attr);
+                      return (
+                        <button
+                          key={attr}
+                          onClick={() => {
+                            setPickedAttrs((prev) =>
+                              prev.includes(attr)
+                                ? prev.filter((a) => a !== attr)
+                                : prev.length < 2
+                                  ? [...prev, attr]
+                                  : [prev[1], attr]
+                            );
+                          }}
+                          className={`rounded-xl border px-2 py-2 text-xs font-bold transition cursor-pointer ${
+                            active
+                              ? "ring-2 ring-white bg-indigo-600 border-indigo-300 text-white"
+                              : `${ATTRIBUTE_STYLE[attr].badge} hover:brightness-125`
+                          }`}
+                        >
+                          {ATTRIBUTE_STYLE[attr].icon} {attr}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    disabled={pickedAttrs.length !== 2}
+                    onClick={() => {
+                      if (pickedAttrs.length === 2) {
+                        onAction({ type: "PICK_ATTRIBUTES", attributes: [pickedAttrs[0], pickedAttrs[1]] });
+                        setPickedAttrs([]);
+                      }
+                    }}
+                    className="rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-40 cursor-pointer"
+                  >
+                    ✓ Attribute bestätigen ({pickedAttrs.join(" & ") || "2 wählen"})
+                  </button>
+                </>
+              ) : (
+                <p className="text-sm text-slate-300">Warte auf die Attributwahl von {opp.name}...</p>
+              )}
+            </div>
+          )}
+
+          {view.phase === "GAME_OVER" && (
+            <div className="rounded-2xl border border-amber-400/70 bg-gradient-to-r from-amber-950/80 via-slate-900 to-indigo-950/80 p-5 text-center space-y-3 shadow-2xl">
+              <div className="text-3xl">🏆</div>
+              <h2 className="text-2xl font-black text-white">
+                {view.players[view.winner!].name} gewinnt!
+              </h2>
+              <p className="text-sm text-slate-300">{view.winReason}</p>
+              <div className="text-xs font-bold text-amber-300">
+                Matchstand: {view.players[0].name} {view.matchScore[0]} : {view.matchScore[1]} {view.players[1].name}
+              </div>
+              <div className="flex justify-center gap-3 pt-1">
+                <button
+                  onClick={() => onAction({ type: "START_REMATCH" })}
+                  className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-bold text-white hover:bg-indigo-500 cursor-pointer"
+                >
+                  🔄 Rematch starten
+                </button>
+                <button
+                  onClick={onLeave}
+                  className="rounded-xl border border-slate-700 bg-slate-800 px-5 py-2 text-sm font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                >
+                  Zur Lobby
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* PEEK OVERLAY */}
+          {view.peek && (
+            <div className="rounded-xl border border-sky-500/60 bg-slate-900/95 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-sky-300">
+                  👁️ Oberste Karten ({view.players[view.peek.targetSeat].name}s {view.peek.deck}-Deck)
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => onAction({ type: "SANDBOX_CLOSE_PEEK", shuffleAfter: true })}
+                    className="rounded bg-amber-600 px-2.5 py-1 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Mischen & Schließen
+                  </button>
+                  <button
+                    onClick={() => onAction({ type: "SANDBOX_CLOSE_PEEK", shuffleAfter: false })}
+                    className="rounded bg-slate-700 px-2.5 py-1 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Schließen
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {view.peek.cards.map((c) => (
+                  <CardTile key={c.instanceId} cardId={c.cardId} compact onInspect={() => setInspectedCardId(c.cardId)} />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* CHAIN / REACTION OVERLAY */}
+          {view.chain.length > 0 && (
+            <div className="rounded-xl border border-violet-500/70 bg-violet-950/50 p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-violet-300">
+                  ⛓️ Aktive Reaktionskette (LIFO – oberstes löst zuerst auf!)
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {view.chain.map((link, idx) => (
+                    <span
+                      key={link.id}
+                      className={`rounded-lg px-2 py-1 text-xs font-semibold border ${
+                        link.negated || link.destroyed
+                          ? "bg-rose-950/80 border-rose-500/50 text-rose-300 line-through"
+                          : "bg-slate-900/90 border-violet-400/50 text-white"
+                      }`}
+                    >
+                      #{idx + 1} {link.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {showSandboxBar && (
+                  <button
+                    onClick={() => onAction({ type: "SANDBOX_NEGATE_CHAIN_TOP" })}
+                    className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Oberstes negieren
+                  </button>
+                )}
+                {hasPriority && (
+                  <button
+                    onClick={() => onAction({ type: "PASS_PRIORITY" })}
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 shadow-lg cursor-pointer"
+                  >
+                    ✓ Nicht reagieren (Passen)
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* OPPONENT INFO & HAND */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-extrabold text-white">{opp.name}</span>
+                <div className="flex items-center gap-0.5">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <Heart
+                      key={i}
+                      className={`h-4 w-4 ${i < opp.lp ? "fill-rose-500 text-rose-500" : "text-slate-700"}`}
+                    />
+                  ))}
+                  <span className="ml-1 text-xs font-bold text-rose-300">{opp.lp} LP</span>
+                </div>
+                {opp.chosenAttributes.map((a) => (
+                  <span key={a} className={`rounded px-1.5 py-0.5 text-[10px] font-bold border ${ATTRIBUTE_STYLE[a].badge}`}>
+                    {ATTRIBUTE_STYLE[a].icon} {a}
+                  </span>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 text-[11px] text-slate-300">
+                <span>M-Hand: <strong>{opp.handMCount}</strong></span>
+                <span>A-Hand: <strong>{opp.handACount}/3</strong></span>
+                <span>M-Deck: <strong>{opp.mainDeckCount}</strong></span>
+                <span>A-Deck: <strong>{opp.equipDeckCount}</strong></span>
+                <button
+                  onClick={() => {
+                    setDeckSearchTab(oppSeat === 0 ? "G0" : "G1");
+                    setSidebarTab("zones");
+                  }}
+                  className="rounded bg-slate-800 px-2 py-0.5 hover:bg-slate-700 cursor-pointer"
+                >
+                  Friedhof: <strong>{opp.graveyard.length}</strong>
+                </button>
+              </div>
+            </div>
+
+            {/* Opponent hand (hidden backs unless revealed!) */}
+            {opp.handM ? (
+              <div className="flex gap-1.5 overflow-x-auto pb-1">
+                {opp.handM.map((c) => (
+                  <CardTile key={c.instanceId} cardId={c.cardId} compact onInspect={() => setInspectedCardId(c.cardId)} />
+                ))}
+                {(opp.handA ?? []).map((c) => (
+                  <CardTile key={c.instanceId} cardId={c.cardId} compact onInspect={() => setInspectedCardId(c.cardId)} />
+                ))}
+              </div>
+            ) : (
+              <div className="flex items-center gap-1">
+                {Array.from({ length: opp.handMCount }).map((_, i) => (
+                  <div key={`om-${i}`} className="h-7 w-5 rounded border border-amber-500/40 bg-amber-950/60 text-[9px] flex items-center justify-center text-amber-300 font-bold">
+                    M
+                  </div>
+                ))}
+                {Array.from({ length: opp.handACount }).map((_, i) => (
+                  <div key={`oa-${i}`} className="h-7 w-5 rounded border border-sky-400/50 bg-sky-950/60 text-[9px] flex items-center justify-center text-sky-300 font-bold">
+                    A
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Opponent Item Row (3 zones) */}
+            <div className="grid grid-cols-5 gap-2 items-center">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-center text-[10px] text-slate-400">
+                <div className="font-bold text-amber-300">M-Deck</div>
+                <div className="text-base font-black text-white">{opp.mainDeckCount}</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-center text-[10px] text-slate-400">
+                <div className="font-bold text-slate-300">Friedhof</div>
+                <div className="text-base font-black text-white">{opp.graveyard.length}</div>
+              </div>
+              {[0, 1, 2].map((iz) => {
+                const it = opp.items[iz];
+                return (
+                  <div
+                    key={iz}
+                    onClick={() => handleBoardItemClick(oppSeat, iz)}
+                    className={`min-h-[60px] rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer ${
+                      it
+                        ? `${ITEM_STYLE[it.itemType].border} bg-slate-900/90`
+                        : "border-slate-800 bg-slate-950/40 text-[10px] text-slate-600"
+                    }`}
+                  >
+                    {it ? (
+                      <div className="text-center">
+                        <div className="text-[11px] font-bold text-white leading-tight">{getCard(it.cardId).name}</div>
+                        <div className="text-[9px] text-slate-400">{it.itemType}</div>
+                      </div>
+                    ) : (
+                      `Item ${iz + 1}`
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Opponent Character Row (4 zones) */}
+            <div className="grid grid-cols-5 gap-2 items-center">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-center text-[10px] text-slate-400">
+                <div className="font-bold text-sky-300">A-Deck</div>
+                <div className="text-base font-black text-white">{opp.equipDeckCount}</div>
+              </div>
+              {[0, 1, 2, 3].map((cz) => {
+                const ch = opp.characters[cz];
+                const isTargetHighlight =
+                  (pending?.kind === "USE_MOVE" || (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any")) &&
+                  ch !== null;
+                return (
+                  <div
+                    key={cz}
+                    onClick={() => handleBoardCharClick(oppSeat, cz)}
+                    className={`min-h-[146px] rounded-xl border border-dashed flex items-center justify-center transition ${
+                      ch
+                        ? "border-transparent"
+                        : "border-slate-800 bg-slate-950/35 text-[11px] text-slate-600"
+                    } ${pending?.kind === "SWAP_CHAR" && pending.targetSeat === oppSeat ? "ring-2 ring-amber-400 cursor-pointer" : ""}`}
+                  >
+                    {ch ? (
+                      <CardTile
+                        cardId={ch.cardId}
+                        boardChar={ch}
+                        compact
+                        selected={selectedBoardChar?.seat === oppSeat && selectedBoardChar.zone === cz}
+                        highlight={isTargetHighlight ? "target" : null}
+                        onInspect={() => setInspectedCardId(ch.cardId)}
+                      />
+                    ) : (
+                      `Zone ${cz + 1}`
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* CENTER ACTION BAR (Phase Controls & Active Prompts) */}
+          <div className="rounded-xl border border-indigo-500/35 bg-slate-900/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            {/* Active Pending Intent Prompt */}
+            {pending?.kind === "SUMMON" && summonCardDef ? (
+              <div className="flex flex-wrap items-center gap-2 w-full">
+                <span className="text-xs font-bold text-indigo-300">
+                  Beschwöre {summonCardDef.name} ({summonCardDef.hp} HP):
+                </span>
+                <button
+                  disabled={
+                    me.freeSummonUsed ||
+                    ![summonCardDef.attribute, ...summonCardDef.secondaryAttributes].some((a) =>
+                      me.chosenAttributes.includes(a)
+                    )
+                  }
+                  onClick={() => setPending({ ...pending, useFreeSummon: true })}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold border cursor-pointer disabled:opacity-35 ${
+                    pending.useFreeSummon
+                      ? "bg-emerald-600 border-emerald-400 text-white"
+                      : "bg-slate-950 border-slate-700 text-slate-300"
+                  }`}
+                >
+                  ✨ Gratisbeschwörung
+                </button>
+                <button
+                  onClick={() => setPending({ ...pending, useFreeSummon: false })}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold border cursor-pointer ${
+                    !pending.useFreeSummon
+                      ? "bg-amber-600 border-amber-400 text-white"
+                      : "bg-slate-950 border-slate-700 text-slate-300"
+                  }`}
+                >
+                  ⚡ HP zahlen (Freibetrag: {me.hpAllowanceRemaining} HP)
+                </button>
+
+                {!pending.useFreeSummon && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {me.characters.map((ch, z) => {
+                      if (!ch) return null;
+                      const paid = pending.hpPayments[z] ?? 0;
+                      return (
+                        <span key={z} className="inline-flex items-center gap-1 rounded bg-slate-950 px-2 py-0.5 border border-slate-700">
+                          {getCard(ch.cardId).name} ({ch.currentHp}):
+                          <button
+                            onClick={() =>
+                              setPending({
+                                ...pending,
+                                hpPayments: { ...pending.hpPayments, [z]: Math.max(0, paid - 10) },
+                              })
+                            }
+                            className="px-1 text-rose-300 font-bold cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <strong className="text-amber-300">{paid}</strong>
+                          <button
+                            onClick={() =>
+                              setPending({
+                                ...pending,
+                                hpPayments: { ...pending.hpPayments, [z]: Math.min(ch.currentHp, paid + 10) },
+                              })
+                            }
+                            className="px-1 text-emerald-300 font-bold cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </span>
+                      );
+                    })}
+                    <span className={summonPaymentValid ? "text-emerald-300 font-bold" : "text-rose-400 font-bold"}>
+                      {summonPaymentValid
+                        ? "→ Klicke eine freie eigene Zone!"
+                        : `Noch ${Math.max(0, neededFromAllowance - me.hpAllowanceRemaining)} HP von Charakteren nötig`}
+                    </span>
+                  </div>
+                )}
+
+                {pending.useFreeSummon && (
+                  <span className="text-xs font-bold text-emerald-300">→ Klicke eine freie eigene Charakterzone!</span>
+                )}
+
+                <button
+                  onClick={() => setPending(null)}
+                  className="ml-auto rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 hover:bg-slate-700 cursor-pointer"
+                >
+                  Abbrechen
+                </button>
+              </div>
+            ) : pending?.kind === "PLAY_ITEM" ? (
+              <div className="flex flex-wrap items-center gap-2 w-full">
+                <span className="text-xs font-bold text-sky-300">
+                  Item "{getCard(pending.cardId).name}":
+                  {pending.needsTarget === "equip"
+                    ? " Klicke einen eigenen Charakter zum Ausrüsten!"
+                    : " Klicke ein Ziel auf dem Feld ODER direkt ohne Ziel aktivieren:"}
+                </span>
+                {pending.needsTarget !== "equip" && (
+                  <button
+                    onClick={() => {
+                      onAction({
+                        type: "PLAY_ITEM",
+                        instanceId: pending.instanceId,
+                        fromHand: pending.fromHand,
+                      });
+                      setPending(null);
+                    }}
+                    className="rounded-lg bg-sky-600 px-3 py-1 text-xs font-bold text-white hover:bg-sky-500 cursor-pointer"
+                  >
+                    ⚡ Jetzt aktivieren
+                  </button>
+                )}
+                <button
+                  onClick={() => setPending(null)}
+                  className="ml-auto rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 cursor-pointer"
+                >
+                  Abbrechen
+                </button>
+              </div>
+            ) : pending?.kind === "USE_MOVE" ? (
+              <div className="flex flex-wrap items-center gap-2 w-full">
+                <span className="text-xs font-bold text-rose-300">
+                  ⚔️ Ziel wählen für Move! Klicke einen Charakter
+                </span>
+                {canCharacterAttackDirect({
+                  ...opp,
+                  deckList: null,
+                  mainDeck: [],
+                  equipDeck: [],
+                  handM: [],
+                  handA: [],
+                }) && (
+                  <button
+                    onClick={() => {
+                      onAction({
+                        type: "USE_MOVE",
+                        charZone: pending.charZone,
+                        moveIndex: pending.moveIndex,
+                        targetSeat: oppSeat,
+                        targetZone: "DIRECT",
+                      });
+                      setPending(null);
+                    }}
+                    className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-bold text-white hover:bg-rose-500 animate-pulse cursor-pointer"
+                  >
+                    💥 Direkter Angriff auf {opp.name} (−1 LP)
+                  </button>
+                )}
+                <button
+                  onClick={() => setPending(null)}
+                  className="ml-auto rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 cursor-pointer"
+                >
+                  Abbrechen
+                </button>
+              </div>
+            ) : pending?.kind === "SWAP_CHAR" ? (
+              <div className="flex items-center justify-between w-full text-xs">
+                <span className="font-bold text-amber-300">
+                  🔄 Room / Mirror Shift: Klicke die Ziel-Charakterzone auf derselben Spielfeldseite!
+                </span>
+                <button
+                  onClick={() => setPending(null)}
+                  className="rounded bg-slate-800 px-2 py-1 text-slate-300 cursor-pointer"
+                >
+                  Abbrechen
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                  <span className="font-bold text-white">Phase: {view.phase}</span>
+                  {view.phase === "MAIN" && isMyTurn && (
+                    <>
+                      <span className="rounded bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 text-emerald-200">
+                        Gratis: {me.freeSummonUsed ? "Verbraucht" : "Bereit"}
+                      </span>
+                      <span className="rounded bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-amber-200">
+                        Freibetrag: {me.hpAllowanceRemaining} HP
+                      </span>
+                    </>
+                  )}
+                  {mustDiscardEnd && (
+                    <span className="font-bold text-rose-300 animate-pulse">
+                      ⚠️ Wirf {(me.handM?.length ?? 0) - 5} M-Karte(n) aus deiner Hand ab (Klick)!
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {/* Opponent / reaction window Pass button */}
+                  {hasPriority && view.chain.length === 0 && !isMyTurn && (
+                    <button
+                      onClick={() => onAction({ type: "PASS_PRIORITY" })}
+                      className="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 shadow cursor-pointer"
+                    >
+                      ✓ Nicht reagieren / Weiter
+                    </button>
+                  )}
+                  {/* Active player phase transitions */}
+                  {isMyTurn && hasPriority && view.chain.length === 0 && view.phase === "MAIN" && (
+                    <>
+                      <button
+                        onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "BATTLE" })}
+                        className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-500 cursor-pointer"
+                      >
+                        <Swords className="h-3.5 w-3.5" /> Battle-Phase
+                      </button>
+                      <button
+                        onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "END" })}
+                        className="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
+                      >
+                        End-Phase →
+                      </button>
+                    </>
+                  )}
+                  {isMyTurn && hasPriority && view.chain.length === 0 && view.phase === "BATTLE" && (
+                    <button
+                      onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "END" })}
+                      className="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
+                    >
+                      Battle beenden → End-Phase
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* MY SIDE OF THE BOARD (Exact Ruleset Layout: Char 1-4 | A-Deck, Item 1-3 | Friedhof | M-Deck) */}
+          <div className="rounded-2xl border border-indigo-500/25 bg-slate-900/55 p-2.5 space-y-2">
+            {/* My Character Row */}
+            <div className="grid grid-cols-5 gap-2 items-center">
+              {[0, 1, 2, 3].map((cz) => {
+                const ch = me.characters[cz];
+                const canDropSummon = pending?.kind === "SUMMON" && summonPaymentValid && ch === null;
+                const canEquipTarget = pending?.kind === "PLAY_ITEM" && pending.needsTarget === "equip" && ch !== null;
+                return (
+                  <div
+                    key={cz}
+                    onClick={() => handleBoardCharClick(mySeat, cz)}
+                    className={`min-h-[146px] rounded-xl border border-dashed flex items-center justify-center transition ${
+                      canDropSummon
+                        ? "border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-400 cursor-pointer"
+                        : ch
+                          ? "border-transparent"
+                          : "border-slate-800 bg-slate-950/35 text-[11px] text-slate-600"
+                    } ${pending?.kind === "SWAP_CHAR" && pending.targetSeat === mySeat ? "ring-2 ring-amber-400 cursor-pointer" : ""}`}
+                  >
+                    {ch ? (
+                      <CardTile
+                        cardId={ch.cardId}
+                        boardChar={ch}
+                        compact
+                        selected={selectedBoardChar?.seat === mySeat && selectedBoardChar.zone === cz}
+                        highlight={
+                          canEquipTarget
+                            ? "playable"
+                            : view.phase === "BATTLE" && isMyTurn && hasPriority && !ch.movedThisTurn
+                              ? "playable"
+                              : null
+                        }
+                        onInspect={() => setInspectedCardId(ch.cardId)}
+                      />
+                    ) : (
+                      <span>{canDropSummon ? "+ Beschwören" : `Zone ${cz + 1}`}</span>
+                    )}
+                  </div>
+                );
+              })}
+              <button
+                onClick={() => {
+                  setDeckSearchTab("A");
+                  setSidebarTab("zones");
+                }}
+                className="rounded-xl border border-sky-500/40 bg-sky-950/30 p-2 text-center text-[10px] hover:bg-sky-950/50 cursor-pointer"
+              >
+                <div className="font-bold text-sky-300">A-Deck</div>
+                <div className="text-base font-black text-white">{me.equipDeckCount}</div>
+                <div className="text-[9px] text-sky-400">Durchsuchen</div>
+              </button>
+            </div>
+
+            {/* My Item Row */}
+            <div className="grid grid-cols-5 gap-2 items-center">
+              {[0, 1, 2].map((iz) => {
+                const it = me.items[iz];
+                return (
+                  <div
+                    key={iz}
+                    onClick={() => handleBoardItemClick(mySeat, iz)}
+                    className={`min-h-[60px] rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer ${
+                      it
+                        ? `${ITEM_STYLE[it.itemType].border} bg-slate-900/90`
+                        : "border-slate-800 bg-slate-950/40 text-[10px] text-slate-600"
+                    }`}
+                  >
+                    {it ? (
+                      <div className="text-center">
+                        <div className="text-[11px] font-bold text-white leading-tight">{getCard(it.cardId).name}</div>
+                        <div className="text-[9px] text-slate-400">{it.itemType}</div>
+                      </div>
+                    ) : (
+                      `Item ${iz + 1}`
+                    )}
+                  </div>
+                );
+              })}
+              <button
+                onClick={() => {
+                  setDeckSearchTab(mySeat === 0 ? "G0" : "G1");
+                  setSidebarTab("zones");
+                }}
+                className="rounded-xl border border-slate-700 bg-slate-950/60 p-2 text-center text-[10px] hover:bg-slate-800 cursor-pointer"
+              >
+                <div className="font-bold text-slate-300">Friedhof</div>
+                <div className="text-base font-black text-white">{me.graveyard.length}</div>
+              </button>
+              <button
+                onClick={() => {
+                  setDeckSearchTab("M");
+                  setSidebarTab("zones");
+                }}
+                className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-2 text-center text-[10px] hover:bg-amber-950/50 cursor-pointer"
+              >
+                <div className="font-bold text-amber-300">M-Deck</div>
+                <div className="text-base font-black text-white">{me.mainDeckCount}</div>
+                <div className="text-[9px] text-amber-400">Durchsuchen</div>
+              </button>
+            </div>
+
+            {/* My Stats + Hand */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-extrabold text-white">{me.name}</span>
+                <div className="flex items-center gap-0.5">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <Heart
+                      key={i}
+                      className={`h-4 w-4 ${i < me.lp ? "fill-emerald-400 text-emerald-400" : "text-slate-700"}`}
+                    />
+                  ))}
+                  <span className="ml-1 text-xs font-bold text-emerald-300">{me.lp} LP</span>
+                </div>
+                {me.chosenAttributes.map((a) => (
+                  <span key={a} className={`rounded px-1.5 py-0.5 text-[10px] font-bold border ${ATTRIBUTE_STYLE[a].badge}`}>
+                    {ATTRIBUTE_STYLE[a].icon} {a}
+                  </span>
+                ))}
+              </div>
+              <div className="text-[11px] text-slate-400">
+                M-Hand: <strong className="text-amber-300">{me.handMCount}</strong> (End-Limit: 5) • A-Hand:{" "}
+                <strong className="text-sky-300">{me.handACount}/3</strong>
+              </div>
+            </div>
+
+            {/* My Hand Cards (M-Hand + A-Hand clearly separated) */}
+            <div className="flex flex-wrap gap-3">
+              <div className="flex-1 min-w-[260px]">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 mb-1">
+                  Main-Hand ({me.handM?.length ?? 0})
+                </div>
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {(me.handM ?? []).map((inst) => (
+                    <CardTile
+                      key={inst.instanceId}
+                      cardId={inst.cardId}
+                      compact
+                      selected={
+                        (pending?.kind === "SUMMON" || pending?.kind === "PLAY_ITEM") &&
+                        pending.instanceId === inst.instanceId
+                      }
+                      highlight={mustDiscardEnd ? "target" : null}
+                      onClick={() => handleHandClick(inst, "M")}
+                      onInspect={() => setInspectedCardId(inst.cardId)}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="shrink-0">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300 mb-1">
+                  A-Hand ({me.handA?.length ?? 0}/3)
+                </div>
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {(me.handA ?? []).map((inst) => (
+                    <CardTile
+                      key={inst.instanceId}
+                      cardId={inst.cardId}
+                      compact
+                      selected={pending?.kind === "PLAY_ITEM" && pending.instanceId === inst.instanceId}
+                      onClick={() => handleHandClick(inst, "A")}
+                      onInspect={() => setInspectedCardId(inst.cardId)}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT SIDEBAR: Inspector + Actions + Battle Log + Deck/Graveyard */}
+        <aside className="xl:col-span-4 2xl:col-span-3 border-t xl:border-t-0 xl:border-l border-slate-800 bg-slate-900/75 flex flex-col max-h-[calc(100vh-52px)]">
+          <div className="grid grid-cols-3 border-b border-slate-800 text-xs font-bold">
+            <button
+              onClick={() => setSidebarTab("inspect")}
+              className={`py-2.5 cursor-pointer ${
+                sidebarTab === "inspect" ? "bg-indigo-600/25 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400"
+              }`}
+            >
+              <Sparkles className="inline h-3.5 w-3.5 mr-1" /> Karte
+            </button>
+            <button
+              onClick={() => setSidebarTab("log")}
+              className={`py-2.5 cursor-pointer ${
+                sidebarTab === "log" ? "bg-indigo-600/25 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400"
+              }`}
+            >
+              <ScrollText className="inline h-3.5 w-3.5 mr-1" /> Log ({view.log.length})
+            </button>
+            <button
+              onClick={() => setSidebarTab("zones")}
+              className={`py-2.5 cursor-pointer ${
+                sidebarTab === "zones" ? "bg-indigo-600/25 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400"
+              }`}
+            >
+              <Search className="inline h-3.5 w-3.5 mr-1" /> Decks
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+            {sidebarTab === "inspect" && (
+              <>
+                {activeInspectedCard ? (
+                  <CardDetailPanel card={activeInspectedCard} boardChar={selectedCharObj} />
+                ) : (
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-center text-xs text-slate-500">
+                    Klicke oder fahre über eine Karte, um Details, Moves und Hybrid-Aktionen zu sehen.
+                  </div>
+                )}
+
+                {/* Board Character Actions (Moves, Active Ability, Hybrid Sandbox Controls) */}
+                {selectedBoardChar && selectedCharObj && (
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3 space-y-3 text-xs">
+                    {/* Battle Moves (only for own character in Battle Phase) */}
+                    {selectedBoardChar.seat === mySeat && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                          Aktionen ({getCard(selectedCharObj.cardId).name})
+                        </div>
+                        {view.phase === "BATTLE" && isMyTurn && hasPriority && !selectedCharObj.movedThisTurn && (
+                          <div className="space-y-1">
+                            {getCharacterCard(selectedCharObj.cardId)?.moves.map((m, idx) => (
+                              <button
+                                key={idx}
+                                onClick={() =>
+                                  setPending({
+                                    kind: "USE_MOVE",
+                                    charZone: selectedBoardChar.zone,
+                                    moveIndex: idx,
+                                  })
+                                }
+                                className="w-full rounded-lg bg-rose-600/90 px-3 py-1.5 text-left font-bold text-white hover:bg-rose-500 cursor-pointer"
+                              >
+                                ⚔️ Move {idx + 1}: {m.name} {m.damageFormula || (m.damage ? `(${m.damage})` : "")}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {hasPriority && !selectedCharObj.abilityUsed && !selectedCharObj.abilityDisabled && (
+                          <button
+                            onClick={() =>
+                              onAction({
+                                type: "ACTIVATE_ABILITY",
+                                charZone: selectedBoardChar.zone,
+                              })
+                            }
+                            className="w-full rounded-lg bg-violet-600 px-3 py-1.5 font-bold text-white hover:bg-violet-500 cursor-pointer"
+                          >
+                            ⛓️ Aktive Fähigkeit zünden (1x)
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Hybrid Sandbox Controls for Selected Board Character */}
+                    <div className="border-t border-slate-800 pt-2.5 space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                        🛠️ Hybrid-Steuerung (Spezialeffekte)
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        {[-30, -10, +10, +30].map((d) => (
+                          <button
+                            key={d}
+                            onClick={() =>
+                              onAction({
+                                type: "SANDBOX_ADJUST_HP",
+                                targetSeat: selectedBoardChar.seat,
+                                charZone: selectedBoardChar.zone,
+                                delta: d,
+                              })
+                            }
+                            className={`rounded px-2 py-1 font-bold cursor-pointer ${
+                              d < 0
+                                ? "bg-rose-950 border border-rose-700 text-rose-200"
+                                : "bg-emerald-950 border border-emerald-700 text-emerald-200"
+                            }`}
+                          >
+                            {d > 0 ? `+${d}` : d} HP
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1">
+                        <div className="flex items-center justify-between rounded bg-slate-900 px-1.5 py-1 border border-slate-800">
+                          <span className="text-[10px]">🛡️{selectedCharObj.shields}</span>
+                          <div className="flex gap-1">
+                            <button
+                              onClick={() =>
+                                onAction({
+                                  type: "SANDBOX_ADJUST_COUNTER",
+                                  targetSeat: selectedBoardChar.seat,
+                                  charZone: selectedBoardChar.zone,
+                                  field: "shields",
+                                  delta: -1,
+                                })
+                              }
+                              className="font-bold text-rose-300 cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <button
+                              onClick={() =>
+                                onAction({
+                                  type: "SANDBOX_ADJUST_COUNTER",
+                                  targetSeat: selectedBoardChar.seat,
+                                  charZone: selectedBoardChar.zone,
+                                  field: "shields",
+                                  delta: 1,
+                                })
+                              }
+                              className="font-bold text-emerald-300 cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between rounded bg-slate-900 px-1.5 py-1 border border-slate-800">
+                          <span className="text-[10px]">⚡{selectedCharObj.counters}</span>
+                          <div className="flex gap-1">
+                            <button
+                              onClick={() =>
+                                onAction({
+                                  type: "SANDBOX_ADJUST_COUNTER",
+                                  targetSeat: selectedBoardChar.seat,
+                                  charZone: selectedBoardChar.zone,
+                                  field: "counters",
+                                  delta: -1,
+                                })
+                              }
+                              className="font-bold text-rose-300 cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <button
+                              onClick={() =>
+                                onAction({
+                                  type: "SANDBOX_ADJUST_COUNTER",
+                                  targetSeat: selectedBoardChar.seat,
+                                  charZone: selectedBoardChar.zone,
+                                  field: "counters",
+                                  delta: 1,
+                                })
+                              }
+                              className="font-bold text-emerald-300 cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between rounded bg-slate-900 px-1.5 py-1 border border-slate-800">
+                          <span className="text-[10px]">+{selectedCharObj.bonusDamage}</span>
+                          <div className="flex gap-1">
+                            <button
+                              onClick={() =>
+                                onAction({
+                                  type: "SANDBOX_ADJUST_COUNTER",
+                                  targetSeat: selectedBoardChar.seat,
+                                  charZone: selectedBoardChar.zone,
+                                  field: "bonusDamage",
+                                  delta: -10,
+                                })
+                              }
+                              className="font-bold text-rose-300 cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <button
+                              onClick={() =>
+                                onAction({
+                                  type: "SANDBOX_ADJUST_COUNTER",
+                                  targetSeat: selectedBoardChar.seat,
+                                  charZone: selectedBoardChar.zone,
+                                  field: "bonusDamage",
+                                  delta: 10,
+                                })
+                              }
+                              className="font-bold text-emerald-300 cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Status Effect Toggles */}
+                      <div className="flex flex-wrap gap-1">
+                        {ALL_STATUSES.map((st: StatusEffect) => {
+                          const active = selectedCharObj.statuses.includes(st);
+                          return (
+                            <button
+                              key={st}
+                              onClick={() =>
+                                onAction({
+                                  type: "SANDBOX_TOGGLE_STATUS",
+                                  targetSeat: selectedBoardChar.seat,
+                                  charZone: selectedBoardChar.zone,
+                                  status: st,
+                                })
+                              }
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                                active
+                                  ? statusBadgeClass(st)
+                                  : "bg-slate-900 text-slate-400 border border-slate-800 hover:text-white"
+                              }`}
+                            >
+                              {active ? "✓ " : "+ "}
+                              {st}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Zone / Ability / Note actions */}
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        <button
+                          onClick={() =>
+                            setPending({
+                              kind: "SWAP_CHAR",
+                              targetSeat: selectedBoardChar.seat,
+                              fromIndex: selectedBoardChar.zone,
+                            })
+                          }
+                          className="rounded bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700 cursor-pointer"
+                        >
+                          🔄 Verschieben
+                        </button>
+                        <button
+                          onClick={() =>
+                            onAction({
+                              type: "SANDBOX_BOUNCE",
+                              targetSeat: selectedBoardChar.seat,
+                              zoneKind: "character",
+                              zoneIndex: selectedBoardChar.zone,
+                            })
+                          }
+                          className="rounded bg-sky-950 border border-sky-700 px-2 py-1 text-[11px] text-sky-200 cursor-pointer"
+                        >
+                          ↩️ Bouncen
+                        </button>
+                        <button
+                          onClick={() =>
+                            onAction({
+                              type: "SANDBOX_DESTROY",
+                              targetSeat: selectedBoardChar.seat,
+                              zoneKind: "character",
+                              zoneIndex: selectedBoardChar.zone,
+                            })
+                          }
+                          className="rounded bg-rose-950 border border-rose-700 px-2 py-1 text-[11px] text-rose-200 cursor-pointer"
+                        >
+                          💥 Zerstören
+                        </button>
+                        <button
+                          onClick={() =>
+                            onAction({
+                              type: "SANDBOX_RESET_ABILITY",
+                              targetSeat: selectedBoardChar.seat,
+                              charZone: selectedBoardChar.zone,
+                            })
+                          }
+                          className="rounded bg-indigo-950 border border-indigo-700 px-2 py-1 text-[11px] text-indigo-200 cursor-pointer"
+                        >
+                          ♻️ Fähigkeit Reset
+                        </button>
+                        <button
+                          onClick={() =>
+                            onAction({
+                              type: "SANDBOX_DISABLE_ABILITY",
+                              targetSeat: selectedBoardChar.seat,
+                              charZone: selectedBoardChar.zone,
+                              disabled: !selectedCharObj.abilityDisabled,
+                            })
+                          }
+                          className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300 cursor-pointer"
+                        >
+                          {selectedCharObj.abilityDisabled ? "Aktivieren" : "Deaktivieren"}
+                        </button>
+                      </div>
+
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          value={noteInput}
+                          onChange={(e) => setNoteInput(e.target.value)}
+                          placeholder="Notiz (z.B. Verflucht, Kopfgeld)"
+                          className="flex-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-white"
+                        />
+                        <button
+                          onClick={() =>
+                            onAction({
+                              type: "SANDBOX_SET_NOTE",
+                              targetSeat: selectedBoardChar.seat,
+                              charZone: selectedBoardChar.zone,
+                              note: noteInput,
+                            })
+                          }
+                          className="rounded bg-slate-800 px-2 py-1 text-[11px] font-bold text-amber-300 cursor-pointer"
+                        >
+                          Setzen
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {sidebarTab === "log" && (
+              <div className="space-y-1.5 text-xs">
+                {[...view.log].reverse().map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={`rounded-lg px-2.5 py-1.5 border ${
+                      entry.kind === "combat"
+                        ? "bg-rose-950/35 border-rose-800/50 text-rose-100"
+                        : entry.kind === "chain"
+                          ? "bg-violet-950/35 border-violet-800/50 text-violet-100"
+                          : entry.kind === "sandbox"
+                            ? "bg-amber-950/30 border-amber-800/40 text-amber-100"
+                            : entry.kind === "system"
+                              ? "bg-indigo-950/35 border-indigo-800/50 text-indigo-100"
+                              : "bg-slate-950/60 border-slate-800 text-slate-200"
+                    }`}
+                  >
+                    <span className="text-[10px] text-slate-400 mr-1.5">[Z{entry.turn}]</span>
+                    {entry.message}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {sidebarTab === "zones" && (
+              <div className="space-y-2.5 text-xs">
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    onClick={() => setDeckSearchTab("M")}
+                    className={`rounded py-1 font-bold cursor-pointer ${
+                      deckSearchTab === "M" ? "bg-amber-600 text-white" : "bg-slate-800 text-slate-300"
+                    }`}
+                  >
+                    Mein M-Deck ({me.mainDeckCount})
+                  </button>
+                  <button
+                    onClick={() => setDeckSearchTab("A")}
+                    className={`rounded py-1 font-bold cursor-pointer ${
+                      deckSearchTab === "A" ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-300"
+                    }`}
+                  >
+                    Mein A-Deck ({me.equipDeckCount})
+                  </button>
+                  <button
+                    onClick={() => setDeckSearchTab(mySeat === 0 ? "G0" : "G1")}
+                    className={`rounded py-1 font-bold cursor-pointer ${
+                      deckSearchTab === (mySeat === 0 ? "G0" : "G1")
+                        ? "bg-indigo-600 text-white"
+                        : "bg-slate-800 text-slate-300"
+                    }`}
+                  >
+                    Mein Friedhof ({me.graveyard.length})
+                  </button>
+                  <button
+                    onClick={() => setDeckSearchTab(oppSeat === 0 ? "G0" : "G1")}
+                    className={`rounded py-1 font-bold cursor-pointer ${
+                      deckSearchTab === (oppSeat === 0 ? "G0" : "G1")
+                        ? "bg-rose-600 text-white"
+                        : "bg-slate-800 text-slate-300"
+                    }`}
+                  >
+                    Gegner Friedhof ({opp.graveyard.length})
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  value={deckSearchQuery}
+                  onChange={(e) => setDeckSearchQuery(e.target.value)}
+                  placeholder="Kartenname filtern..."
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                />
+
+                <div className="space-y-1 max-h-[55vh] overflow-y-auto pr-1">
+                  {filteredSearchPool.map((inst) => {
+                    const card = getCard(inst.cardId);
+                    const isDeck = deckSearchTab === "M" || deckSearchTab === "A";
+                    const graveSeat: PlayerSeat = deckSearchTab === "G0" ? 0 : 1;
+                    return (
+                      <div
+                        key={inst.instanceId}
+                        onMouseEnter={() => setInspectedCardId(inst.cardId)}
+                        className="flex items-center justify-between gap-1 rounded-lg border border-slate-800 bg-slate-950/75 px-2 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold text-white">{card.name}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {card.kind === "character" ? `${card.attribute} • ${card.hp} HP` : card.itemType}
+                          </div>
+                        </div>
+                        <div className="flex gap-1 shrink-0">
+                          {isDeck ? (
+                            <>
+                              <button
+                                onClick={() =>
+                                  onAction({
+                                    type: "SANDBOX_SEARCH_DECK",
+                                    deck: deckSearchTab,
+                                    instanceId: inst.instanceId,
+                                    destination: "hand",
+                                  })
+                                }
+                                className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white cursor-pointer"
+                              >
+                                Hand
+                              </button>
+                              {card.kind === "character" && (
+                                <button
+                                  onClick={() =>
+                                    onAction({
+                                      type: "SANDBOX_SEARCH_DECK",
+                                      deck: deckSearchTab,
+                                      instanceId: inst.instanceId,
+                                      destination: "field",
+                                    })
+                                  }
+                                  className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white cursor-pointer"
+                                >
+                                  Feld
+                                </button>
+                              )}
+                              <button
+                                onClick={() =>
+                                  onAction({
+                                    type: "SANDBOX_SEARCH_DECK",
+                                    deck: deckSearchTab,
+                                    instanceId: inst.instanceId,
+                                    destination: "graveyard",
+                                  })
+                                }
+                                className="rounded bg-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 cursor-pointer"
+                              >
+                                Mill
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                onClick={() =>
+                                  onAction({
+                                    type: "SANDBOX_MOVE_FROM_GRAVE",
+                                    sourceSeat: graveSeat,
+                                    instanceId: inst.instanceId,
+                                    destination: "hand",
+                                  })
+                                }
+                                className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white cursor-pointer"
+                              >
+                                Hand
+                              </button>
+                              {card.kind === "character" && (
+                                <button
+                                  onClick={() =>
+                                    onAction({
+                                      type: "SANDBOX_MOVE_FROM_GRAVE",
+                                      sourceSeat: graveSeat,
+                                      instanceId: inst.instanceId,
+                                      destination: "field",
+                                    })
+                                  }
+                                  className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white cursor-pointer"
+                                >
+                                  Feld
+                                </button>
+                              )}
+                              <button
+                                onClick={() =>
+                                  onAction({
+                                    type: "SANDBOX_MOVE_FROM_GRAVE",
+                                    sourceSeat: graveSeat,
+                                    instanceId: inst.instanceId,
+                                    destination: "deck",
+                                  })
+                                }
+                                className="rounded bg-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 cursor-pointer"
+                              >
+                                Deck
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {filteredSearchPool.length === 0 && (
+                    <div className="py-6 text-center text-slate-500">Keine Karten vorhanden.</div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

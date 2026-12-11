@@ -1,0 +1,3719 @@
+{
+  "generatedAt": "2026-12-11T12:52:09.670Z",
+  "sourceSpreadsheetId": "1GKzuirjINFMauu0S2S-Qbwa2Qv41sr23LCGwegLwIzw",
+  "attributes": [
+    "Feuer",
+    "Eis",
+    "Wind",
+    "Metall",
+    "Wasser",
+    "Licht",
+    "Dunkel",
+    "Normal",
+    "Kampf",
+    "Gift",
+    "Blitz",
+    "Erde"
+  ],
+  "magicAttributes": [
+    "Feuer",
+    "Eis",
+    "Wind",
+    "Wasser",
+    "Licht",
+    "Dunkel",
+    "Gift",
+    "Blitz",
+    "Erde"
+  ],
+  "glossary": [
+    {
+      "term": "negative Effekte",
+      "meaning": "Begriffe mit rotem Hintergrund"
+    },
+    {
+      "term": "positive Effekte",
+      "meaning": "Begriffe mit grünem Hintergrund"
+    },
+    {
+      "term": "Unangreifbar",
+      "meaning": "Kann nur von Charakteren mit Unaufhaltbar als Angriffsziel gewählt werden, verhindert aber nicht das andere Charaktere direkt angreifen"
+    },
+    {
+      "term": "Immun",
+      "meaning": "Zeigt bei diesem Ziel keine Wirkung"
+    },
+    {
+      "term": "Unzerstörbar",
+      "meaning": "Kann nicht zerstört werden"
+    },
+    {
+      "term": "Unbesiegbar",
+      "meaning": "Erhält keinen Schaden"
+    },
+    {
+      "term": "Schild",
+      "meaning": "Jedes Mal wenn der Charakter einen Treffer erleiden würde, wird stattdessen ein Schild entfernt. Bei einer Sperrung des Charakters werden alle Schilde entfernt."
+    },
+    {
+      "term": "Multi-Hit X",
+      "meaning": "Ist der Angriff erfolgreich werden X Treffer mit dem Schaden beim angegriffenen Charakter gelandet"
+    },
+    {
+      "term": "Angriff",
+      "meaning": "Moves mit einem Schadenswert dahinter"
+    },
+    {
+      "term": "Treffer",
+      "meaning": "Schaden den ein Charakter durch Angriffe oder Effekte erhält"
+    },
+    {
+      "term": "Unheilbar",
+      "meaning": "Der Schaden oder Effekt kann nicht geheilt werden"
+    },
+    {
+      "term": "Vernichtung",
+      "meaning": "Alle Exemplare der Karte werden auf den Friedhof gelegt (von Hand, Feld und den Decks)"
+    },
+    {
+      "term": "Abwerfen",
+      "meaning": "Von der Hand auf den Friedhof legen"
+    },
+    {
+      "term": "Gesperrt",
+      "meaning": "Falls es sich um einen Move oder eine Fähigkeit handelt, darf diese nicht benutzt werden. Falls es sich um eine Karte handelt darf er damit nicht interagieren und falls es sich um einen Charakter handelt, verliert er zusätzlich alle Schilde und Zähler"
+    },
+    {
+      "term": "Ungenutzt",
+      "meaning": "Um die Nachfolgende Aktion durchzuführen darfst du mit der genannten Karte in diesem Zug nicht interagiert haben oder falls es sich um einen Move oder eine Fähigkeit handelt diese in diesem Zug nicht verwendet haben"
+    },
+    {
+      "term": "Heile",
+      "meaning": "Füllt die HP des Charakters um genannte Zahl auf. Entfernt Statuseffekte bei E. Achtung: \"/\" bedeutet oder"
+    },
+    {
+      "term": "Flächenschaden",
+      "meaning": "1: benachbarte Charaktere 2: umliegende Charaktere 3: umliegende Charaktere und Items (die Items werden zerstört) 4: Alle Charaktere und Items"
+    },
+    {
+      "term": "verlorene HP",
+      "meaning": "HP die dem Charakter zu seinen maximalen HP fehlen (geheilter Schaden zählt nicht mit)"
+    },
+    {
+      "term": "Unberührt",
+      "meaning": "Der Gegner darf mit der Karte nicht interagieren"
+    },
+    {
+      "term": "Unaufhaltbar",
+      "meaning": "Bei Angriffen oder Effekten dieser Karte ist jeder gegnerische Charakter als Ziel zulässig, der Move/Effekt kann nicht verhindert werden (außer durch Statuseffekte), durch diese Karte verursachter Schaden wird nicht durch Effekte (außer Statuseffekte und Immun) verringert"
+    },
+    {
+      "term": "Magie-Attribute",
+      "meaning": "Alle Attribute außer Normal, Kampf, Metall"
+    },
+    {
+      "term": "besitzen",
+      "meaning": "Die Karte liegt auf deiner Spielfeldseite"
+    },
+    {
+      "term": "Vereisung",
+      "meaning": "Der Charakter kann keine Moves nutzen und seine Fähigkeit nicht aktivieren. Eis- und Feuercharaktere sind immun"
+    },
+    {
+      "term": "Vergiftung",
+      "meaning": "Macht in der End Phase deines Zuges 10 Schaden und 10 weiteren pro Runde in der dein Charakter vergiftet war (falls er geheilt und neu vergiftet wurde beginnt ihr neu zu zählen). Gift- und Metallcharaktere sind immun"
+    },
+    {
+      "term": "Verbrennung",
+      "meaning": "Der Schaden den der Charakter durch Angriffe verursacht wird um 10 reduziert und er bekommt in jeder End Phase 10 Schaden. Feuer- und Wassercharaktere sind immun"
+    },
+    {
+      "term": "bouncen",
+      "meaning": "die Karte geht zurück auf die Hand des ursprünglichen Besitzers"
+    },
+    {
+      "term": "Schlaf",
+      "meaning": "Schlafende Charaktere können keine Moves benutzen oder Fähigkeiten aktivieren"
+    },
+    {
+      "term": "Statuseffekte",
+      "meaning": "Vereisung, Vergiftung Verbrennung, Schlaf, Gesperrt"
+    },
+    {
+      "term": "durchsuche",
+      "meaning": "suche nach der Karte in deinem entsprechenden Deck und nimm sie auf die Hand"
+    },
+    {
+      "term": "\".......\"",
+      "meaning": "der Name einer anderen Karte oder eines Anime"
+    },
+    {
+      "term": "Benötigt",
+      "meaning": "Die Karte muss ausgerüstet sein um den Move/die Fähigkeit zu nutzen"
+    },
+    {
+      "term": "Zerstörung",
+      "meaning": "Karten die zerstört werden, werden auf den Friedhof gelegt. Charaktere deren HP durch Schaden auf 0 fallen, werden zerstört"
+    }
+  ],
+  "banlist": [
+    {
+      "name": "Das Herz der Karten",
+      "cardType": "Item",
+      "maxCopies": 1,
+      "reason": "free +1"
+    },
+    {
+      "name": "Murasame",
+      "cardType": "Equip",
+      "maxCopies": 2,
+      "reason": "gibt die möglichkeit zu one-hitten"
+    },
+    {
+      "name": "Bell",
+      "cardType": "Equip",
+      "maxCopies": 2,
+      "reason": "Powert yuno extrem"
+    },
+    {
+      "name": "Tor des gefallenen Engels",
+      "cardType": "Item",
+      "maxCopies": 1,
+      "reason": "Free summon ausm deck"
+    },
+    {
+      "name": "Zeitsprung",
+      "cardType": "Item",
+      "maxCopies": 2,
+      "reason": "die karte ist nie tot"
+    },
+    {
+      "name": "Tenrou Jima",
+      "cardType": "Item",
+      "maxCopies": 2,
+      "reason": "undestroyable board"
+    },
+    {
+      "name": "Devil Slayer",
+      "cardType": "Equip",
+      "maxCopies": 1,
+      "reason": "free kills"
+    },
+    {
+      "name": "Meer",
+      "cardType": "Perma",
+      "maxCopies": 2,
+      "reason": "zu konstant"
+    },
+    {
+      "name": "Schlüssel: Aquarius",
+      "cardType": "Item",
+      "maxCopies": 2,
+      "reason": "Viel Schaden + Item removal"
+    },
+    {
+      "name": "Yami",
+      "cardType": "Held",
+      "maxCopies": 2,
+      "reason": "Viel Schaden, krasse synergies"
+    },
+    {
+      "name": "Asta",
+      "cardType": "Held",
+      "maxCopies": 2,
+      "reason": "Immunities ohne Ende"
+    },
+    {
+      "name": "Mahapadma",
+      "cardType": "Quick",
+      "maxCopies": 2,
+      "reason": "sehr stark"
+    },
+    {
+      "name": "Fairy Law",
+      "cardType": "Item",
+      "maxCopies": 2,
+      "reason": "Nuke"
+    },
+    {
+      "name": "Schlüssel: Leo",
+      "cardType": "Item",
+      "maxCopies": 2,
+      "reason": "Viel damage"
+    },
+    {
+      "name": "Schlüssel: Taurus",
+      "cardType": "Item",
+      "maxCopies": 2,
+      "reason": "Viel damage & co"
+    }
+  ],
+  "characters": [
+    {
+      "id": "char-natsu",
+      "kind": "character",
+      "deck": "M",
+      "name": "Natsu",
+      "anime": "Fairy Tail",
+      "attribute": "Feuer",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Dragon Slayer",
+        "description": "Immun gegen Schaden des eigenen Attributs + Schaden um 0.5x verstärkt pro Angriff auf ihn des eigenen Attributs",
+        "raw": "Dragon Slayer (Immun gegen Schaden des eigenen Attributs + Schaden um 0.5x verstärkt pro Angriff auf ihn des eigenen Attributs)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Karyu no Hoko",
+          "description": "greift gegenüberliegenden Charakter an, Flächenschaden 1",
+          "raw": "Karyu no Hoko (greift gegenüberliegenden Charakter an, Flächenschaden 1) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 1,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": true,
+          "statusEffects": []
+        },
+        {
+          "name": "Karyu no Tekken",
+          "description": "",
+          "raw": "Karyu no Tekken 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-gray",
+      "kind": "character",
+      "deck": "M",
+      "name": "Gray",
+      "anime": "Fairy Tail",
+      "attribute": "Eis",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Iced Shell",
+        "description": "Zerstöre diesen Charakter und wähle einen gegnerischen Charakter; Vereise ihn unheilbar (funktioniert auch bei Feuer- und Eischarakteren)",
+        "raw": "Iced Shell (Zerstöre diesen Charakter und wähle einen gegnerischen Charakter; Vereise ihn unheilbar (funktioniert auch bei Feuer- und Eischarakteren))",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Ice-Make Lance",
+          "description": "",
+          "raw": "Ice-Make Lance 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Ice-Make Shield",
+          "description": "Ein Charakter deiner Wahl erhält 1 Schild",
+          "raw": "Ice-Make Shield (Ein Charakter deiner Wahl erhält 1 Schild)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-wendy",
+      "kind": "character",
+      "deck": "M",
+      "name": "Wendy",
+      "anime": "Fairy Tail",
+      "attribute": "Wind",
+      "secondaryAttributes": [],
+      "hp": 60,
+      "ability": {
+        "name": "Dragon Slayer",
+        "description": "Immun gegen Schaden des eigenen Attributs + Schaden um 0.5x verstärkt pro Angriff auf ihn des eigenen Attributs",
+        "raw": "Dragon Slayer (Immun gegen Schaden des eigenen Attributs + Schaden um 0.5x verstärkt pro Angriff auf ihn des eigenen Attributs)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Tenryu no Hoko",
+          "description": "greift gegenüberliegenden Charakter an, Flächenschaden 1",
+          "raw": "Tenryu no Hoko (greift gegenüberliegenden Charakter an, Flächenschaden 1) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 1,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": true,
+          "statusEffects": []
+        },
+        {
+          "name": "Heilmagie",
+          "description": "Heile einen Charakter 30/E",
+          "raw": "Heilmagie (Heile einen Charakter 30/E)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-gajeel",
+      "kind": "character",
+      "deck": "M",
+      "name": "Gajeel",
+      "anime": "Fairy Tail",
+      "attribute": "Metall",
+      "secondaryAttributes": [],
+      "hp": 100,
+      "ability": {
+        "name": "Dragon Slayer",
+        "description": "Immun gegen Schaden des eigenen Attributs + Schaden um 0.5x verstärkt pro Angriff auf ihn des eigenen Attributs",
+        "raw": "Dragon Slayer (Immun gegen Schaden des eigenen Attributs + Schaden um 0.5x verstärkt pro Angriff auf ihn des eigenen Attributs)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Tetsuryu no Hoko",
+          "description": "greift gegenüberliegenden Charakter an, Flächenschaden 1",
+          "raw": "Tetsuryu no Hoko (greift gegenüberliegenden Charakter an, Flächenschaden 1) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 1,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": true,
+          "statusEffects": []
+        },
+        {
+          "name": "Tetsuryuukon",
+          "description": "",
+          "raw": "Tetsuryuukon 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-juvia",
+      "kind": "character",
+      "deck": "M",
+      "name": "Juvia",
+      "anime": "Fairy Tail",
+      "attribute": "Wasser",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Water Body",
+        "description": "Immun gegen Normal-, Kampf-, Metallschaden",
+        "raw": "Water Body (Immun gegen Normal-, Kampf-, Metallschaden)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Water Slicer",
+          "description": "",
+          "raw": "Water Slicer 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Water Lock",
+          "description": "sperrt einen gegnerischen Charakter für 1 Runde (max. 1 Charakter gleichzeitig). Wasser- und Eischaraktere sind immun. Sperrung endet bei Zerstörung dieses Charakters",
+          "raw": "Water Lock (sperrt einen gegnerischen Charakter für 1 Runde (max. 1 Charakter gleichzeitig). Wasser- und Eischaraktere sind immun. Sperrung endet bei Zerstörung dieses Charakters)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-lucy",
+      "kind": "character",
+      "deck": "M",
+      "name": "Lucy",
+      "anime": "Fairy Tail",
+      "attribute": "Licht",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Stellargeistkönig",
+        "description": "Ungenutzt \"Schlüssel\": Wirf 1 \"Schlüssel\" ab, vernichte ihn: zerstöre alle gegnerischen Charaktere und falls du das tust sind alle \"Schlüssel\" für 1 Runde gesperrt. Du kannst für 1 Runde keine Angriffe durchführen.",
+        "raw": "Stellargeistkönig (Ungenutzt \"Schlüssel\": Wirf 1 \"Schlüssel\" ab, vernichte ihn: zerstöre alle gegnerischen Charaktere und falls du das tust sind alle \"Schlüssel\" für 1 Runde gesperrt. Du kannst für 1 Runde keine Angriffe durchführen.)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Lucy-Kick",
+          "description": "",
+          "raw": "Lucy-Kick 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Urano Metoria",
+          "description": "Ungenutzt und Sperre für 1 Runde: \"Schlüssel\" und Stellargeistkönig",
+          "raw": "Urano Metoria (Ungenutzt und Sperre für 1 Runde: \"Schlüssel\" und Stellargeistkönig) 50",
+          "isAttack": true,
+          "damage": 50,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-kurome",
+      "kind": "character",
+      "deck": "M",
+      "name": "Kurome",
+      "anime": "Akame ga KILL!",
+      "attribute": "Dunkel",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Gedopter Killer",
+        "description": "Erhält Unaufhaltbar bei Angriff auf Charakteren mit höchstens 30 HP und ist Immun gegen Vergiftung",
+        "raw": "Gedopter Killer (Erhält Unaufhaltbar bei Angriff auf Charakteren mit höchstens 30 HP und ist Immun gegen Vergiftung)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Schwerthieb",
+          "description": "",
+          "raw": "Schwerthieb 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "March of the Dead",
+          "description": "Lege alle letzte Runde von Kurome zerstörten Charaktere auf deine Spielfeldseite",
+          "raw": "March of the Dead (Lege alle letzte Runde von Kurome zerstörten Charaktere auf deine Spielfeldseite)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-wave",
+      "kind": "character",
+      "deck": "M",
+      "name": "Wave",
+      "anime": "Akame ga KILL!",
+      "attribute": "Metall",
+      "secondaryAttributes": [],
+      "hp": 100,
+      "ability": {
+        "name": "Fass Kurome nicht an!",
+        "description": "\"Kurome\" ist unangreifbar",
+        "raw": "Fass Kurome nicht an! (\"Kurome\" ist unangreifbar)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Grand Fall",
+          "description": "",
+          "raw": "Grand Fall 50",
+          "isAttack": true,
+          "damage": 50,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-akame",
+      "kind": "character",
+      "deck": "M",
+      "name": "Akame",
+      "anime": "Akame ga KILL!",
+      "attribute": "Normal",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "En no Ozuno",
+        "description": "nach 3 zerstörten Charakteren durch \"Murasame\" sind 2 Angriffe auf Charaktere pro Zug möglich",
+        "raw": "En no Ozuno (nach 3 zerstörten Charakteren durch \"Murasame\" sind 2 Angriffe auf Charaktere pro Zug möglich)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Murasame",
+          "description": "Benötigt \"Murasame\". Wird als Angriff behandelt. Zerstört angegriffenen Charakter",
+          "raw": "Murasame (Benötigt \"Murasame\". Wird als Angriff behandelt. Zerstört angegriffenen Charakter)",
+          "isAttack": true,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Kiri Ichimonji",
+          "description": "Unheilbar",
+          "raw": "Kiri Ichimonji (Unheilbar) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": true,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-leone",
+      "kind": "character",
+      "deck": "M",
+      "name": "Leone",
+      "anime": "Akame ga KILL!",
+      "attribute": "Kampf",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Lionelle",
+        "description": "Heile 20 pro Runde",
+        "raw": "Lionelle (Heile 20 pro Runde)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Fausthieb",
+          "description": "",
+          "raw": "Fausthieb 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-chelsea",
+      "kind": "character",
+      "deck": "M",
+      "name": "Chelsea",
+      "anime": "Akame ga KILL!",
+      "attribute": "Gift",
+      "secondaryAttributes": [],
+      "hp": 60,
+      "ability": {
+        "name": "Gaea Foundation",
+        "description": "Itemkarten und -effekte die einen Charakter namentlich erwähnen funktionieren genauso bei Chelsea",
+        "raw": "Gaea Foundation (Itemkarten und -effekte die einen Charakter namentlich erwähnen funktionieren genauso bei Chelsea)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Vergiften",
+          "description": "Unaufhaltbar, vergiftet",
+          "raw": "Vergiften (Unaufhaltbar, vergiftet) 10",
+          "isAttack": true,
+          "damage": 10,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": true,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Vergiftung"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-poney",
+      "kind": "character",
+      "deck": "M",
+      "name": "Poney",
+      "anime": "Akame ga KILL!",
+      "attribute": "Kampf",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Yoctobottoms",
+        "description": "2 Angriffe pro Zug",
+        "raw": "Yoctobottoms (2 Angriffe pro Zug)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Kick",
+          "description": "",
+          "raw": "Kick 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-tsukushi",
+      "kind": "character",
+      "deck": "M",
+      "name": "Tsukushi",
+      "anime": "Akame ga KILL!",
+      "attribute": "Normal",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Prometheus",
+        "description": "Unaufhaltbar",
+        "raw": "Prometheus (Unaufhaltbar)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Bleikugel",
+          "description": "",
+          "raw": "Bleikugel 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Streufeuer",
+          "description": "trifft alle gegnerischen Charaktere",
+          "raw": "Streufeuer (trifft alle gegnerischen Charaktere) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": true,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-mine",
+      "kind": "character",
+      "deck": "M",
+      "name": "Mine",
+      "anime": "Akame ga KILL!",
+      "attribute": "Normal",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Pumpkin",
+        "description": "Der Besitzer kann die HP nicht verringern außer auf 0. Mine hat unter 50/30/10 HP 1/2/3 Zähler + 1 Zähler für jeden negativen Effekt",
+        "raw": "Pumpkin (Der Besitzer kann die HP nicht verringern außer auf 0. Mine hat unter 50/30/10 HP 1/2/3 Zähler + 1 Zähler für jeden negativen Effekt)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Energieschuss",
+          "description": "",
+          "raw": "Energieschuss 40 + 10x Zähler",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": "40 + 10x Zähler",
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Schnellfeuer",
+          "description": "Multi-hit 3",
+          "raw": "Schnellfeuer (Multi-hit 3) 10 + 5x Zähler",
+          "isAttack": true,
+          "damage": 10,
+          "damageFormula": "10 + 5x Zähler",
+          "aoeLevel": 0,
+          "multiHit": 3,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-asta",
+      "kind": "character",
+      "deck": "M",
+      "name": "Asta",
+      "anime": "Black Clover",
+      "attribute": "Dunkel",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Antimagie",
+        "description": "Immun gegen Magieschaden",
+        "raw": "Antimagie (Immun gegen Magieschaden)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Black Meteorite",
+          "description": "",
+          "raw": "Black Meteorite 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Black Slash",
+          "description": "sperrt Magieangriffe des angegriffenen Charakters für 1 Runde",
+          "raw": "Black Slash (sperrt Magieangriffe des angegriffenen Charakters für 1 Runde) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        }
+      ],
+      "maxCopies": 2
+    },
+    {
+      "id": "char-noelle",
+      "kind": "character",
+      "deck": "M",
+      "name": "Noelle",
+      "anime": "Black Clover",
+      "attribute": "Wasser",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Valkyrie Dress",
+        "description": "Für 2 Runden: +10 dmg, Nest hält 10 dmg mehr auf",
+        "raw": "Valkyrie Dress (Für 2 Runden: +10 dmg, Nest hält 10 dmg mehr auf)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Gebrüll des Wasserdrachen",
+          "description": "",
+          "raw": "Gebrüll des Wasserdrachen 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Nest des Wasserdrachen",
+          "description": "Deine Charaktere nehmen 10 HP weniger Schaden bei jedem Angriff im nächsten Zug",
+          "raw": "Nest des Wasserdrachen (Deine Charaktere nehmen 10 HP weniger Schaden bei jedem Angriff im nächsten Zug)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-yuno",
+      "kind": "character",
+      "deck": "M",
+      "name": "Yuno",
+      "anime": "Black Clover",
+      "attribute": "Wind",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Spirit Dive",
+        "description": "Benötigt \"Bell\". Yuno bekommt vom ersten Angriff in diesem Zug keinen Schaden",
+        "raw": "Spirit Dive (Benötigt \"Bell\". Yuno bekommt vom ersten Angriff in diesem Zug keinen Schaden)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Spirit Storm",
+          "description": "Benötigt \"Bell\"",
+          "raw": "Spirit Storm (Benötigt \"Bell\") 60",
+          "isAttack": true,
+          "damage": 60,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Wirbelnder Tornado",
+          "description": "mischt Ausrüstungskarten des angegriffenen Charakters zurück ins Deck",
+          "raw": "Wirbelnder Tornado (mischt Ausrüstungskarten des angegriffenen Charakters zurück ins Deck) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-yami",
+      "kind": "character",
+      "deck": "M",
+      "name": "Yami",
+      "anime": "Black Clover",
+      "attribute": "Dunkel",
+      "secondaryAttributes": [],
+      "hp": 100,
+      "ability": {
+        "name": "Schwarzer Mond",
+        "description": "Yami und benachbarte Charaktere sind immun gegen Magieschaden für 1 Runde",
+        "raw": "Schwarzer Mond (Yami und benachbarte Charaktere sind immun gegen Magieschaden für 1 Runde)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Dimensionsschnitt",
+          "description": "zerstört das Item hinter dem angegriffenen Charakter",
+          "raw": "Dimensionsschnitt (zerstört das Item hinter dem angegriffenen Charakter) 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Schwarzes Loch",
+          "description": "Immun gegen ersten Magieangriff im nächsten Zug",
+          "raw": "Schwarzes Loch (Immun gegen ersten Magieangriff im nächsten Zug)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 2
+    },
+    {
+      "id": "char-sekke",
+      "kind": "character",
+      "deck": "M",
+      "name": "Sekke",
+      "anime": "Black Clover",
+      "attribute": "Metall",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Hooha!",
+        "description": "für 1 Runde unangreifbar",
+        "raw": "Hooha! (für 1 Runde unangreifbar)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Sekke Shooting Star",
+          "description": "Schau dir die obersten 3 Karten deines Decks an und spiele einen Charakter deines Attributs darunter aus, er darf in diesem Zug nicht angreifen, lege die restlichen Karten in beliebiger Reihenfolge unter das Deck zurück",
+          "raw": "Sekke Shooting Star (Schau dir die obersten 3 Karten deines Decks an und spiele einen Charakter deines Attributs darunter aus, er darf in diesem Zug nicht angreifen, lege die restlichen Karten in beliebiger Reihenfolge unter das Deck zurück)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Sekke Magnum Cannon Ball",
+          "description": "Sekke erhält 1 Schild (max 5), falls es zerstört wird erhält der Angreifer 10 Schaden",
+          "raw": "Sekke Magnum Cannon Ball (Sekke erhält 1 Schild (max 5), falls es zerstört wird erhält der Angreifer 10 Schaden)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-charmy",
+      "kind": "character",
+      "deck": "M",
+      "name": "Charmy",
+      "anime": "Black Clover",
+      "attribute": "Normal",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Festmahl",
+        "description": "Heile E bei deinen Charakteren",
+        "raw": "Festmahl (Heile E bei deinen Charakteren)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Faustschlag des schlafenden Schafes",
+          "description": "",
+          "raw": "Faustschlag des schlafenden Schafes 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Schlaf"
+          ]
+        },
+        {
+          "name": "Bankett des Vielfraß",
+          "description": "Zerstört gegnerische Charaktere unter 30 HP, heile und erhöhe den Schaden von Charmys nächstem Angriff um 10 pro zerstörtem Charakter mit Magieattribut darunter",
+          "raw": "Bankett des Vielfraß (Zerstört gegnerische Charaktere unter 30 HP, heile und erhöhe den Schaden von Charmys nächstem Angriff um 10 pro zerstörtem Charakter mit Magieattribut darunter)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-gauche",
+      "kind": "character",
+      "deck": "M",
+      "name": "Gauche",
+      "anime": "Black Clover",
+      "attribute": "Licht",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Mirror Shift",
+        "description": "Kann einen beliebigen Charakter verschieben, während eines Angriffes weicht der verschobene Charakter aus",
+        "raw": "Mirror Shift (Kann einen beliebigen Charakter verschieben, während eines Angriffes weicht der verschobene Charakter aus)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Reflect Refrain",
+          "description": "Macht doppelten Schaden wenn Gauche 1 Zähler hat",
+          "raw": "Reflect Refrain (Macht doppelten Schaden wenn Gauche 1 Zähler hat) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Real Double",
+          "description": "Erhält 1 Zähler (max 1). Entferne den Zähler wenn Gauche angegriffen wird aber er erhält keinen Schaden.",
+          "raw": "Real Double (Erhält 1 Zähler (max 1). Entferne den Zähler wenn Gauche angegriffen wird aber er erhält keinen Schaden.)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-leorio",
+      "kind": "character",
+      "deck": "M",
+      "name": "Leorio",
+      "anime": "Hunter x Hunter",
+      "attribute": "Licht",
+      "secondaryAttributes": [],
+      "hp": 60,
+      "ability": {
+        "name": "Teleportationsfaust",
+        "description": "Unaufhaltbar und Zähler von Travel können nur durch Faust entfernt werden",
+        "raw": "Teleportationsfaust (Unaufhaltbar und Zähler von Travel können nur durch Faust entfernt werden)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Travel",
+          "description": "Lege 1 Zähler auf Leorio",
+          "raw": "Travel (Lege 1 Zähler auf Leorio)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Faust",
+          "description": "0 Zähler: füge einem gegnerischeren Charakter 20 Schaden zu. 1 Zähler: Zerstöre ein gegnerisches Item. 2 Zähler: Der Gegner verliert 1 LP. Entferne alle Zähler",
+          "raw": "Faust (0 Zähler: füge einem gegnerischeren Charakter 20 Schaden zu. 1 Zähler: Zerstöre ein gegnerisches Item. 2 Zähler: Der Gegner verliert 1 LP. Entferne alle Zähler)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-gon",
+      "kind": "character",
+      "deck": "M",
+      "name": "Gon",
+      "anime": "Hunter x Hunter",
+      "attribute": "Kampf",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Nen Overload",
+        "description": "Kann Stein nutzen ohne aufzuladen, aber unter keinen Umständen doppelt angreifen. Kann nicht im Zug verwendet werden in dem Gon ausgespielt wurde",
+        "raw": "Nen Overload (Kann Stein nutzen ohne aufzuladen, aber unter keinen Umständen doppelt angreifen. Kann nicht im Zug verwendet werden in dem Gon ausgespielt wurde)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Kopfnuss",
+          "description": "",
+          "raw": "Kopfnuss 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Jajanken",
+          "description": "Stein 70 muss eine Runde aufladen, Papier Item zerstören, Schere unaufhaltbar 20",
+          "raw": "Jajanken (Stein 70 muss eine Runde aufladen, Papier Item zerstören, Schere unaufhaltbar 20)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": true,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-killua",
+      "kind": "character",
+      "deck": "M",
+      "name": "Killua",
+      "anime": "Hunter x Hunter",
+      "attribute": "Blitz",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Assassin Mode",
+        "description": "immun gegen Vergiftung, Gift und Elektro, erhält 10 Schaden weniger",
+        "raw": "Assassin Mode (immun gegen Vergiftung, Gift und Elektro, erhält 10 Schaden weniger)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Jo-jo",
+          "description": "Kann 2 Charaktere als Ziel wählen",
+          "raw": "Jo-jo (Kann 2 Charaktere als Ziel wählen) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-kurapika",
+      "kind": "character",
+      "deck": "M",
+      "name": "Kurapika",
+      "anime": "Hunter x Hunter",
+      "attribute": "Metall",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Scarlet Eyes",
+        "description": "Wähle einen von Schwur und Vertrag betroffenen Charakter, die Sperre hält eine weitere Runde. Der nächste Kettenangriff macht 20 Schaden mehr",
+        "raw": "Scarlet Eyes (Wähle einen von Schwur und Vertrag betroffenen Charakter, die Sperre hält eine weitere Runde. Der nächste Kettenangriff macht 20 Schaden mehr)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Kettenangriff",
+          "description": "",
+          "raw": "Kettenangriff 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Schwur und Vertrag",
+          "description": "Bei erster Nutzung, wähle ein Attribut und lege 1 Karte von beiden Decks auf den Friedhof. Sperre alle gegnerischen Charaktere des gewählten Attributs für eine Runde",
+          "raw": "Schwur und Vertrag (Bei erster Nutzung, wähle ein Attribut und lege 1 Karte von beiden Decks auf den Friedhof. Sperre alle gegnerischen Charaktere des gewählten Attributs für eine Runde)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": true,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-tonpa",
+      "kind": "character",
+      "deck": "M",
+      "name": "Tonpa",
+      "anime": "Hunter x Hunter",
+      "attribute": "Gift",
+      "secondaryAttributes": [],
+      "hp": 60,
+      "ability": {
+        "name": "Neulingsvernichter",
+        "description": "Schicke einen in diesem Zug ausgespielten Charakter zurück auf die Hand",
+        "raw": "Neulingsvernichter (Schicke einen in diesem Zug ausgespielten Charakter zurück auf die Hand)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Gratis Limo",
+          "description": "vergifte einen gegnerischen Charakter",
+          "raw": "Gratis Limo (vergifte einen gegnerischen Charakter)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Vergiftung"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-hisoka",
+      "kind": "character",
+      "deck": "M",
+      "name": "Hisoka",
+      "anime": "Hunter x Hunter",
+      "attribute": "Normal",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Bungee Gum",
+        "description": "wenn kein Equip-Item ausgerüstet ist, stehle ein Equip-Item von der gegnerischen Spielfeldseite",
+        "raw": "Bungee Gum (wenn kein Equip-Item ausgerüstet ist, stehle ein Equip-Item von der gegnerischen Spielfeldseite)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Card Throw",
+          "description": "",
+          "raw": "Card Throw 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Überraschungstextur",
+          "description": "Tausche ausgerüstetes Equip-Item mit einem auf dieses Ziel ausspielbarem Equip-Item von deiner Hand",
+          "raw": "Überraschungstextur (Tausche ausgerüstetes Equip-Item mit einem auf dieses Ziel ausspielbarem Equip-Item von deiner Hand)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-kyte",
+      "kind": "character",
+      "deck": "M",
+      "name": "Kyte",
+      "anime": "Hunter x Hunter",
+      "attribute": "Normal",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Crazy Slots",
+        "description": "*1-9 Würfelergebnis dmg",
+        "raw": "Crazy Slots (*1-9 Würfelergebnis dmg)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Clown Roulette",
+          "description": "",
+          "raw": "Clown Roulette 10",
+          "isAttack": true,
+          "damage": 10,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-chrollo",
+      "kind": "character",
+      "deck": "M",
+      "name": "Chrollo",
+      "anime": "Hunter x Hunter",
+      "attribute": "Dunkel",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Skill Hunter",
+        "description": "Du kannst einen Move den ein Charakter nach Chrollos Ausspielen benutzt hat als Move 1 speichern, solange ist der Move für den Charakter der ihn zuvor genutzt hat gesperrt. Falls der Charakter zerstört wird, entferne den Move",
+        "raw": "Skill Hunter (Du kannst einen Move den ein Charakter nach Chrollos Ausspielen benutzt hat als Move 1 speichern, solange ist der Move für den Charakter der ihn zuvor genutzt hat gesperrt. Falls der Charakter zerstört wird, entferne den Move)",
+        "likelyPassive": false
+      },
+      "moves": [],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-mei-hatsume",
+      "kind": "character",
+      "deck": "M",
+      "name": "Mei Hatsume",
+      "anime": "My Hero Academia",
+      "attribute": "Metall",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Hier bitte Namensvorschläge geben",
+        "description": "kann mit 2 Equip-Items ausgerüstet werden und kann mit jedem Equip ausgerüstet werden ungeachtet Beschränkungen auf Name oder Anime",
+        "raw": "Hier bitte Namensvorschläge geben (kann mit 2 Equip-Items ausgerüstet werden und kann mit jedem Equip ausgerüstet werden ungeachtet Beschränkungen auf Name oder Anime)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Sonderanfertigung",
+          "description": "rüste einen Charakter den du besitzt mit einem Equip-Item vom Deck aus, die ihn namentlich erwähnen oder nur Charaktere seines Anime nutzen können",
+          "raw": "Sonderanfertigung (rüste einen Charakter den du besitzt mit einem Equip-Item vom Deck aus, die ihn namentlich erwähnen oder nur Charaktere seines Anime nutzen können)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Angriff",
+          "description": "",
+          "raw": "20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-uravity",
+      "kind": "character",
+      "deck": "M",
+      "name": "Uravity",
+      "anime": "My Hero Academia",
+      "attribute": "Normal",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Aufhebung",
+        "description": "Die gegnerischen Charaktere die berührt wurden erhalten Schaden in Höhe der seitdem vergangenen Züge mal 10, der Zähler wird zurückgesetzt",
+        "raw": "Aufhebung (Die gegnerischen Charaktere die berührt wurden erhalten Schaden in Höhe der seitdem vergangenen Züge mal 10, der Zähler wird zurückgesetzt)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Sanfte Berührung",
+          "description": "Zählt als Angriff. Der angegriffene Charakter ist berührt. Falls Uravity zerstört wird erhalten gegnerische Charaktere Schaden in Höhe der Züge die seit der Berührung vergangen sind mal 10",
+          "raw": "Sanfte Berührung (Zählt als Angriff. Der angegriffene Charakter ist berührt. Falls Uravity zerstört wird erhalten gegnerische Charaktere Schaden in Höhe der Züge die seit der Berührung vergangen sind mal 10)",
+          "isAttack": true,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Zero Gravity",
+          "description": "Ein anderer deiner Charaktere (der noch nicht angegriffen hat) wird für 1 Runde gesperrt und unberührt",
+          "raw": "Zero Gravity (Ein anderer deiner Charaktere (der noch nicht angegriffen hat) wird für 1 Runde gesperrt und unberührt)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-deku",
+      "kind": "character",
+      "deck": "M",
+      "name": "Deku",
+      "anime": "My Hero Academia",
+      "attribute": "Kampf",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Full Cowl",
+        "description": "+20 dmg, wird nach der Battle-Phase zerstört",
+        "raw": "Full Cowl (+20 dmg, wird nach der Battle-Phase zerstört)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Smash",
+          "description": "",
+          "raw": "Smash 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Black Whip",
+          "description": "Sperre einen gegnerischen Charakter für eine Runde. Sperrung endet bei Zerstörung dieses Charakters",
+          "raw": "Black Whip (Sperre einen gegnerischen Charakter für eine Runde. Sperrung endet bei Zerstörung dieses Charakters)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-bakugo",
+      "kind": "character",
+      "deck": "M",
+      "name": "Bakugo",
+      "anime": "My Hero Academia",
+      "attribute": "Feuer",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Fähigkeit",
+        "description": "Lege in jeder deiner End-Phasen 1 Zähler (max 2) auf Bakugo. Du kannst statt einen seiner Moves zu nutzen 2 Zähler entfernen und alle gegnerischen Charaktere zerstören",
+        "raw": "(Lege in jeder deiner End-Phasen 1 Zähler (max 2) auf Bakugo. Du kannst statt einen seiner Moves zu nutzen 2 Zähler entfernen und alle gegnerischen Charaktere zerstören)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Stun Grenade",
+          "description": "Sperre den gegenüberliegenden und alle Dunkel-Charaktere für 1 Runde",
+          "raw": "Stun Grenade (Sperre den gegenüberliegenden und alle Dunkel-Charaktere für 1 Runde)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        },
+        {
+          "name": "Howitzer Impact",
+          "description": "Flächenschaden 2",
+          "raw": "Howitzer Impact (Flächenschaden 2) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 2,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-shoto",
+      "kind": "character",
+      "deck": "M",
+      "name": "Shoto",
+      "anime": "My Hero Academia",
+      "attribute": "Eis",
+      "secondaryAttributes": [
+        "Feuer"
+      ],
+      "hp": 80,
+      "ability": {
+        "name": "Halb kalt, Halb heiss",
+        "description": "Shoto gehört zusätzlich dem Typ Feuer an (auch auf der Hand, im Deck und im Friedhof)",
+        "raw": "Halb kalt, Halb heiss (Shoto gehört zusätzlich dem Typ Feuer an (auch auf der Hand, im Deck und im Friedhof))",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Glühende Hitzefaust",
+          "description": "Feuerschaden",
+          "raw": "Glühende Hitzefaust (Feuerschaden) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Himmel durchbohrende Eiswand",
+          "description": "Eisschaden, schützt Shoto im nächsten Zug vor Flächenschaden 1",
+          "raw": "Himmel durchbohrende Eiswand (Eisschaden, schützt Shoto im nächsten Zug vor Flächenschaden 1) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 1,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-tsukuyomi",
+      "kind": "character",
+      "deck": "M",
+      "name": "Tsukuyomi",
+      "anime": "My Hero Academia",
+      "attribute": "Dunkel",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Dark Shadow",
+        "description": "Unbesiegbar falls Tsukuyomi im letzten Zug keinen Move genutzt hat obwohl es möglich war",
+        "raw": "Dark Shadow (Unbesiegbar falls Tsukuyomi im letzten Zug keinen Move genutzt hat obwohl es möglich war)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Klauenattacke",
+          "description": "",
+          "raw": "Klauenattacke 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-red-riot",
+      "kind": "character",
+      "deck": "M",
+      "name": "Red Riot",
+      "anime": "My Hero Academia",
+      "attribute": "Erde",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Unbreakable",
+        "description": "Unbesiegbar für 1 Runde",
+        "raw": "Unbreakable (Unbesiegbar für 1 Runde)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Red Gauntlet",
+          "description": "",
+          "raw": "Red Gauntlet 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Red Counter",
+          "description": "füge dem Ziel Schaden zu in Höhe des Schadens den Red Riot in der letzten Runde erhalten hat (zählt als Angriff)",
+          "raw": "Red Counter (füge dem Ziel Schaden zu in Höhe des Schadens den Red Riot in der letzten Runde erhalten hat (zählt als Angriff))",
+          "isAttack": true,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-naruto",
+      "kind": "character",
+      "deck": "M",
+      "name": "Naruto",
+      "anime": "Naruto",
+      "attribute": "Wind",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Jutsu der Schattendoppelgänger",
+        "description": "Naruto startet mit einem Zähler und bekommt in jeder gegnerischen End-Phase einen weiteren (max 4). Würde er Schaden nehmen oder zerstört werden, wird stattdessen ein Zähler entfernt",
+        "raw": "Jutsu der Schattendoppelgänger (Naruto startet mit einem Zähler und bekommt in jeder gegnerischen End-Phase einen weiteren (max 4). Würde er Schaden nehmen oder zerstört werden, wird stattdessen ein Zähler entfernt)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Naruto-Rendan",
+          "description": "macht 10 Schaden mehr pro Zähler",
+          "raw": "Naruto-Rendan (macht 10 Schaden mehr pro Zähler) 10",
+          "isAttack": true,
+          "damage": 10,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Harem no Jutsu",
+          "description": "sperrt einen gegnerischen Charakter für 1 Zug pro Zähler",
+          "raw": "Harem no Jutsu (sperrt einen gegnerischen Charakter für 1 Zug pro Zähler)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-sakura",
+      "kind": "character",
+      "deck": "M",
+      "name": "Sakura",
+      "anime": "Naruto",
+      "attribute": "Kampf",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Byakugou no In",
+        "description": "Sakura heilt für 3 Runden 30 pro Runde",
+        "raw": "Byakugou no In (Sakura heilt für 3 Runden 30 pro Runde)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Shannaro",
+          "description": "",
+          "raw": "Shannaro 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Medizinninja",
+          "description": "Heile 40 bei einem Charakter",
+          "raw": "Medizinninja (Heile 40 bei einem Charakter)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-sasuke",
+      "kind": "character",
+      "deck": "M",
+      "name": "Sasuke",
+      "anime": "Naruto",
+      "attribute": "Feuer",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Enton",
+        "description": "Du kannst einmal im Spiel \"Amaterasu\" vom Deck auspielen und einmal pro Runde Verbrennungen die ursprünglich durch Amaterasu entstanden auf einen anderen Charakter verschieben (du kannst diese Effekte als Reaktion benutzen)",
+        "raw": "Enton (Du kannst einmal im Spiel \"Amaterasu\" vom Deck auspielen und einmal pro Runde Verbrennungen die ursprünglich durch Amaterasu entstanden auf einen anderen Charakter verschieben (du kannst diese Effekte als Reaktion benutzen))",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Jutsu der flammenden Feuerkugel",
+          "description": "Flächenschaden 1",
+          "raw": "Jutsu der flammenden Feuerkugel (Flächenschaden 1) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 1,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Chidori",
+          "description": "macht Blitzschaden",
+          "raw": "Chidori (macht Blitzschaden) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-kisame",
+      "kind": "character",
+      "deck": "M",
+      "name": "Kisame",
+      "anime": "Naruto",
+      "attribute": "Wasser",
+      "secondaryAttributes": [],
+      "hp": 100,
+      "ability": {
+        "name": "Fusion",
+        "description": "Falls \"Meer\" auf dem Spielfeld liegt und \"Samehada\" ausgerüstet ist erhält Kisame folgenden Effekt: Unaufhaltbar.",
+        "raw": "Fusion (Falls \"Meer\" auf dem Spielfeld liegt und \"Samehada\" ausgerüstet ist erhält Kisame folgenden Effekt: Unaufhaltbar.)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Explodierende Wasserschockwelle",
+          "description": "spiele \"Meer\" von deinem Deck aus",
+          "raw": "Explodierende Wasserschockwelle (spiele \"Meer\" von deinem Deck aus)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Hieb",
+          "description": "+20 falls Samehada equipt",
+          "raw": "Hieb (+20 falls Samehada equipt) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-kakashi",
+      "kind": "character",
+      "deck": "M",
+      "name": "Kakashi",
+      "anime": "Naruto",
+      "attribute": "Blitz",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Kamui",
+        "description": "Aktiviere die Fähigkeit während eines Angriffs des Gegners. Der Angriff verursacht keinen Schaden und keine Effekte",
+        "raw": "Kamui (Aktiviere die Fähigkeit während eines Angriffs des Gegners. Der Angriff verursacht keinen Schaden und keine Effekte)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Raikiri",
+          "description": "",
+          "raw": "Raikiri 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Kopierninja",
+          "description": "setze den zuletzt genutzen Feuer/Wasser/Erde/Blitz Angriff nach Kakashis Ausspielen ein",
+          "raw": "Kopierninja (setze den zuletzt genutzen Feuer/Wasser/Erde/Blitz Angriff nach Kakashis Ausspielen ein)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-hidan",
+      "kind": "character",
+      "deck": "M",
+      "name": "Hidan",
+      "anime": "Naruto",
+      "attribute": "Dunkel",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Yashin",
+        "description": "Unzerstörbar solange ein Charakter verflucht ist. Der verfluchte Charakter erhält den gleichen Schaden den Hidan erhalten würde",
+        "raw": "Yashin (Unzerstörbar solange ein Charakter verflucht ist. Der verfluchte Charakter erhält den gleichen Schaden den Hidan erhalten würde)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Sensenhieb",
+          "description": "",
+          "raw": "Sensenhieb 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Fluch",
+          "description": "verfluche den Charakter den du zuletzt mit Sensenhieb angegriffen hast (max 1)",
+          "raw": "Fluch (verfluche den Charakter den du zuletzt mit Sensenhieb angegriffen hast (max 1))",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-neji-hyuga",
+      "kind": "character",
+      "deck": "M",
+      "name": "Neji Hyuga",
+      "anime": "Naruto",
+      "attribute": "Kampf",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Byakugan",
+        "description": "Unaufhaltbar",
+        "raw": "Byakugan (Unaufhaltbar)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "32-Orakel Handflächen",
+          "description": "falls du einen Gegner zum zweiten Mal mit diesem Angriff triffst kann er keine Magieangriffe mehr einsetzen",
+          "raw": "32-Orakel Handflächen (falls du einen Gegner zum zweiten Mal mit diesem Angriff triffst kann er keine Magieangriffe mehr einsetzen) 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Handflächendrehung",
+          "description": "Flächenschaden 2 von Neji aus und umliegende Items können für 1 Runde nicht zerstört werden",
+          "raw": "Handflächendrehung (Flächenschaden 2 von Neji aus und umliegende Items können für 1 Runde nicht zerstört werden) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 2,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-rock-lee",
+      "kind": "character",
+      "deck": "M",
+      "name": "Rock Lee",
+      "anime": "Naruto",
+      "attribute": "Kampf",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Tor des Todes",
+        "description": "In deiner Battle Phase statt einem Angriff: Rock Lee und ein gegnerischer Charakter deiner Wahl werden zerstört",
+        "raw": "Tor des Todes (In deiner Battle Phase statt einem Angriff: Rock Lee und ein gegnerischer Charakter deiner Wahl werden zerstört)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Omote Renge",
+          "description": "Rock Lee nimmt selbst 10 Schaden, der Gegner kann seine Fähigkeit nicht als Reaktion auf diesen Angriff nutzen",
+          "raw": "Omote Renge (Rock Lee nimmt selbst 10 Schaden, der Gegner kann seine Fähigkeit nicht als Reaktion auf diesen Angriff nutzen) 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Ura Renge",
+          "description": "Rock Lee kann für 1 Runde nicht angreifen",
+          "raw": "Ura Renge (Rock Lee kann für 1 Runde nicht angreifen) 70",
+          "isAttack": true,
+          "damage": 70,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-luffy",
+      "kind": "character",
+      "deck": "M",
+      "name": "Luffy",
+      "anime": "One Piece",
+      "attribute": "Kampf",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Gear Switch",
+        "description": "Du entscheidest dich wenn du Move und Ziel ansagst zwischen Gear 2 (unaufhaltbar) und Gear 3 (+10 dmg)",
+        "raw": "Gear Switch (Du entscheidest dich wenn du Move und Ziel ansagst zwischen Gear 2 (unaufhaltbar) und Gear 3 (+10 dmg))",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Gum-Gum Pistole",
+          "description": "",
+          "raw": "Gum-Gum Pistole 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Gum-Gum Gatling",
+          "description": "Flächenschaden 1",
+          "raw": "Gum-Gum Gatling (Flächenschaden 1) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 1,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-zorro",
+      "kind": "character",
+      "deck": "M",
+      "name": "Zorro",
+      "anime": "One Piece",
+      "attribute": "Dunkel",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Schwertmeister",
+        "description": "Rüste wenn du diesen Charakter ausspielst ein Zorros Schwert vom A-Deck aus",
+        "raw": "Schwertmeister (Rüste wenn du diesen Charakter ausspielst ein Zorros Schwert vom A-Deck aus)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Schwertangriff",
+          "description": "",
+          "raw": "Schwertangriff 30x Schwert",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": "30x Schwert",
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-sanji",
+      "kind": "character",
+      "deck": "M",
+      "name": "Sanji",
+      "anime": "One Piece",
+      "attribute": "Feuer",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "5 Sterne Koch",
+        "description": "Heile deine anderen Charaktere um 30",
+        "raw": "5 Sterne Koch (Heile deine anderen Charaktere um 30)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Diable Jambe",
+          "description": "",
+          "raw": "Diable Jambe 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Skywalk",
+          "description": "Sanji wird unangreifbar bis er Diable Jambe benutzt, der nächste Diable Jambe macht 60 Schaden",
+          "raw": "Skywalk (Sanji wird unangreifbar bis er Diable Jambe benutzt, der nächste Diable Jambe macht 60 Schaden)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-lysop",
+      "kind": "character",
+      "deck": "M",
+      "name": "Lysop",
+      "anime": "One Piece",
+      "attribute": "Normal",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Scharfschütze",
+        "description": "Unaufhaltbar",
+        "raw": "Scharfschütze (Unaufhaltbar)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Tabascostern",
+          "description": "verbrennt für 1 Runde",
+          "raw": "Tabascostern (verbrennt für 1 Runde) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Verbrennung"
+          ]
+        },
+        {
+          "name": "Reject Dial",
+          "description": "Lysop bekommt selbst 35 Schaden",
+          "raw": "Reject Dial (Lysop bekommt selbst 35 Schaden) 50",
+          "isAttack": true,
+          "damage": 50,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-robin",
+      "kind": "character",
+      "deck": "M",
+      "name": "Robin",
+      "anime": "One Piece",
+      "attribute": "Kampf",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Fähigkeit",
+        "description": "In deinem Zug: Sperre alle gegnerischen Charaktere bis zum Ende des Zuges. Im gegnerischen Zug: Der nächste Angriff auf Robin verursacht keinen Schaden und keine Effekte",
+        "raw": "(In deinem Zug: Sperre alle gegnerischen Charaktere bis zum Ende des Zuges. Im gegnerischen Zug: Der nächste Angriff auf Robin verursacht keinen Schaden und keine Effekte)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Sperre einen gegnerischen Ch",
+          "description": "Sperre einen gegnerischen Charakter",
+          "raw": "(Sperre einen gegnerischen Charakter)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        },
+        {
+          "name": "Clutch",
+          "description": "füge allen von Robin gesperrten Charakteren 30 Schaden zu",
+          "raw": "Clutch (füge allen von Robin gesperrten Charakteren 30 Schaden zu)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Gesperrt"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-franky",
+      "kind": "character",
+      "deck": "M",
+      "name": "Franky",
+      "anime": "One Piece",
+      "attribute": "Metall",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Coup de Vent",
+        "description": "Du startest mit 3 Zählern. Ungenutzt: Entferne einen um einen gegnerischen Charakter zu bouncen",
+        "raw": "Coup de Vent (Du startest mit 3 Zählern. Ungenutzt: Entferne einen um einen gegnerischen Charakter zu bouncen)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Strong Right",
+          "description": "",
+          "raw": "Strong Right 15x Zähler",
+          "isAttack": true,
+          "damage": 15,
+          "damageFormula": "15x Zähler",
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Weapons Left",
+          "description": "trifft alle Gegner",
+          "raw": "Weapons Left (trifft alle Gegner) 10x Zähler",
+          "isAttack": true,
+          "damage": 10,
+          "damageFormula": "10x Zähler",
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": true,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-reiju",
+      "kind": "character",
+      "deck": "M",
+      "name": "Reiju",
+      "anime": "One Piece",
+      "attribute": "Gift",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Pink Hornet",
+        "description": "alle Gegner erleiden 10 Schaden und werden vergiftet",
+        "raw": "Pink Hornet (alle Gegner erleiden 10 Schaden und werden vergiftet)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Poison Pink",
+          "description": "heile einen beliebigen vergifteten Charakter E, heile 30",
+          "raw": "Poison Pink (heile einen beliebigen vergifteten Charakter E, heile 30)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Vergiftung"
+          ]
+        },
+        {
+          "name": "Kick",
+          "description": "vergiftet",
+          "raw": "Kick (vergiftet) 20",
+          "isAttack": true,
+          "damage": 20,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Vergiftung"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-carrot",
+      "kind": "character",
+      "deck": "M",
+      "name": "Carrot",
+      "anime": "One Piece",
+      "attribute": "Blitz",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Su Long",
+        "description": "Falls \"Vollmond\" auf dem Spielfeld liegt ist Carrot unaufhaltbar und +20 dmg",
+        "raw": "Su Long (Falls \"Vollmond\" auf dem Spielfeld liegt ist Carrot unaufhaltbar und +20 dmg)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Krallenhieb",
+          "description": "",
+          "raw": "Krallenhieb 30",
+          "isAttack": true,
+          "damage": 30,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-eustass-kidd",
+      "kind": "character",
+      "deck": "M",
+      "name": "Eustass Kidd",
+      "anime": "One Piece",
+      "attribute": "Metall",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Magnetarm",
+        "description": "Kidd ignoriert während der Battle Phase alle Equip-Effekte",
+        "raw": "Magnetarm (Kidd ignoriert während der Battle Phase alle Equip-Effekte)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Fausthieb",
+          "description": "multipliziere den Schaden mit der Anzahl Equips auf dem Spielfeld",
+          "raw": "Fausthieb (multipliziere den Schaden mit der Anzahl Equips auf dem Spielfeld) 10",
+          "isAttack": true,
+          "damage": 10,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-momobami",
+      "kind": "character",
+      "deck": "M",
+      "name": "Momobami",
+      "anime": "Kakegurui",
+      "attribute": "Dunkel",
+      "secondaryAttributes": [],
+      "hp": 90,
+      "ability": {
+        "name": "Würfle zweimal in jeder Draw-Phase",
+        "description": "Ist Würfelergebnis 1 gerade: wende den Effekt auf dich an, ist es ungerade: wende den Effekt auf den Gegner an. Ist Würfelergebnis 2 gerade: heile 1 LP des Ziels, ist es ungerade: das Ziel verliert 1 LP",
+        "raw": "Würfle zweimal in jeder Draw-Phase (Ist Würfelergebnis 1 gerade: wende den Effekt auf dich an, ist es ungerade: wende den Effekt auf den Gegner an. Ist Würfelergebnis 2 gerade: heile 1 LP des Ziels, ist es ungerade: das Ziel verliert 1 LP)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Ass im Ärmel",
+          "description": "Wechsle eine M-Deckkarte auf deiner Hand mit der obersten Karte deines M-Decks",
+          "raw": "Ass im Ärmel (Wechsle eine M-Deckkarte auf deiner Hand mit der obersten Karte deines M-Decks)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Kartentausch",
+          "description": "Tausche die oberste Karte deines Decks mit der obersten Karte des Decks des Gegners",
+          "raw": "Kartentausch (Tausche die oberste Karte deines Decks mit der obersten Karte des Decks des Gegners)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-toge",
+      "kind": "character",
+      "deck": "M",
+      "name": "Toge",
+      "anime": "Jujutsu Kaisen",
+      "attribute": "Licht",
+      "secondaryAttributes": [],
+      "hp": 80,
+      "ability": {
+        "name": "Rückhall",
+        "description": "Toge erhält einen Zähler wenn er einen Move nutzt, bei 4 wird er zerstört, jede Runde baut er einen Zähler ab",
+        "raw": "Rückhall (Toge erhält einen Zähler wenn er einen Move nutzt, bei 4 wird er zerstört, jede Runde baut er einen Zähler ab)",
+        "likelyPassive": true
+      },
+      "moves": [
+        {
+          "name": "Twist",
+          "description": "",
+          "raw": "Twist 40",
+          "isAttack": true,
+          "damage": 40,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Sleep",
+          "description": "Lasse einen gegnerischen Charakter für 2 Runden einschlafen, lege einen Zähler auf Toge",
+          "raw": "Sleep (Lasse einen gegnerischen Charakter für 2 Runden einschlafen, lege einen Zähler auf Toge)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": [
+            "Schlaf"
+          ]
+        }
+      ],
+      "maxCopies": 3
+    },
+    {
+      "id": "char-takemichi",
+      "kind": "character",
+      "deck": "M",
+      "name": "Takemichi",
+      "anime": "Tokyo Revengers",
+      "attribute": "Licht",
+      "secondaryAttributes": [],
+      "hp": 70,
+      "ability": {
+        "name": "Hinweise aus der Zukunft",
+        "description": "Schaue dir jede Runde einmal die oberste Karte aller Decks an (Du kannst diesen Effekt als Reaktion benutzen). Mische nach belieben die Main-Decks die du gesehen hast.",
+        "raw": "Hinweise aus der Zukunft (Schaue dir jede Runde einmal die oberste Karte aller Decks an (Du kannst diesen Effekt als Reaktion benutzen). Mische nach belieben die Main-Decks die du gesehen hast.)",
+        "likelyPassive": false
+      },
+      "moves": [
+        {
+          "name": "Kraft tanken",
+          "description": "Bounce Takemichi, durchsuche dein Deck nach einem \"Refill\"",
+          "raw": "Kraft tanken (Bounce Takemichi, durchsuche dein Deck nach einem \"Refill\")",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        },
+        {
+          "name": "Schlachtruf",
+          "description": "Alle Angriffe machen für 1 Zug 10 Schaden mehr",
+          "raw": "Schlachtruf (Alle Angriffe machen für 1 Zug 10 Schaden mehr)",
+          "isAttack": false,
+          "damage": null,
+          "damageFormula": null,
+          "aoeLevel": 0,
+          "multiHit": 1,
+          "unstoppable": false,
+          "incurable": false,
+          "hitsAllEnemies": false,
+          "hitsOpposite": false,
+          "statusEffects": []
+        }
+      ],
+      "maxCopies": 3
+    }
+  ],
+  "items": [
+    {
+      "id": "item-zeitsprung",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Zeitsprung",
+      "artRef": "Julius Novachrono",
+      "effect": "Zieh 1 Karte oder heile 50.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-wish",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Wish",
+      "artRef": "Alluka",
+      "effect": "Nenne eine Karte; Zieh eine Karte vom Deck. Ist es die vorhergesagte Karte wird sie ins Deck gemischt und man darf sich eine beliebige Karte aus dem M-Deck auf die Hand nehmen, wenn nicht kommt die gezogene Karte auf den Friedhof.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-lullaby",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Lullaby",
+      "artRef": "",
+      "effect": "Lasse einen Charakter für 1 Runde schlafen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-dr-blythe",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Dr Blythe",
+      "artRef": "Neferpitou",
+      "effect": "Heile vollständig und E. Falls du einen \"Hunter x Hunter\" Charakter besitzt, heilt auch unheilbar.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-mahapadma",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Mahapadma",
+      "artRef": "Esdeath",
+      "effect": "Kann nur in der Draw-Phase aktiviert werden. Vereist gegnerische Charaktere für 1 Zug.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-cross-tail",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Cross Tail",
+      "artRef": "Lubbock",
+      "effect": "Kann nur aktiviert werden wenn dein Gegner mehr als 1 Charakter hat oder du keine hast. Sperre 1 gegnerischen Charakter für 1 Zug und füge ihm 10 Schaden zu.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-die-kraft-der-jugend",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Die Kraft der Jugend",
+      "artRef": "Might Guy",
+      "effect": "Heile E bei deinen Charakteren und 30 falls du einen \"Naruto\" Charakter besitzt.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-das-herz-der-karten",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Das Herz der Karten",
+      "artRef": "Yami",
+      "effect": "Zieh 2 Karten vom Deck. Du darfst für den Rest des Zugs keine Karten vom M-Deck ziehen.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 1
+    },
+    {
+      "id": "item-der-stratege",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Der Stratege",
+      "artRef": "Shikamaru",
+      "effect": "Ein Charakter darf 2 Moves verwenden, alle anderen Charaktere keinen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-kansou",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Kansou",
+      "artRef": "Erza",
+      "effect": "Zieh 1 Karte vom A-Deck. Falls du einen \"Fairy Tail\"-Charakter besitzt ist diese Karte ein Quick-Item.",
+      "conditionalQuickAnime": "Fairy Tail",
+      "maxCopies": 3
+    },
+    {
+      "id": "item-umwandlung",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Umwandlung",
+      "artRef": "Grey",
+      "effect": "Ändere für einen Zug das Attribut eines Charakters.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-sakatoki",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Sakatoki",
+      "artRef": "Secre",
+      "effect": "Zerstöre ein Item. Falls du einen \"Black Clover\"-Charakter besitzt ist diese Karte ein Quick-Item.",
+      "conditionalQuickAnime": "Black Clover",
+      "maxCopies": 3
+    },
+    {
+      "id": "item-mirai-nikki",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Mirai Nikki",
+      "artRef": "Yuno Gasai",
+      "effect": "Schau dir die Handkarten deines Gegners und die oberste Karten aller Decks an",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-death-note",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Death Note",
+      "artRef": "Light Yagami/Ryuk",
+      "effect": "Zerstöre einen Charakter. Kann nicht aktiviert werden wenn du mehr Charaktere besitzt als der Gegner. Du darfst für den Rest des Zuges keine Charaktere mehr ausspielen.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-grimoire",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Grimoire",
+      "artRef": "",
+      "effect": "Kann nur an einen \"Black Clover\"-Charakter ausgerüstet werden. Der Charakter kann nicht gesperrt werden.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-tor-des-gefallenen-engels",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Tor des gefallenen Engels",
+      "artRef": "Finral",
+      "effect": "Du verzichtest auf deine Gratisbeschwörung um einen Charakter eines von dir gewählten Attributs vom Deck auszuspielen. Du kannst seine HP in diesem Zug nicht verringern",
+      "conditionalQuickAnime": null,
+      "maxCopies": 1
+    },
+    {
+      "id": "item-fehltritt",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Fehltritt",
+      "artRef": "Zora",
+      "effect": "Wähle eine gegnerische Charakterzone, der nächste Charakter der dort ausgespielt wird, wird für 1 Runde gesperrt",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-shutdown",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Shutdown",
+      "artRef": "",
+      "effect": "Fähigkeiten können nicht aktiviert werden",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-redirect",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Redirect",
+      "artRef": "",
+      "effect": "Gegnerische Charaktere können nur noch mit \"Redirect\" ausgerüstete Charaktere als Angriffsziel wählen.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-murasame",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Murasame",
+      "artRef": "Murasame",
+      "effect": "kann nur auf \"Akame\" ausgerüstet werden",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-refill",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Refill",
+      "artRef": "",
+      "effect": "Du kannst einen deiner Charaktere wählen; er kann seine aktive Fähigkeit erneut nutzen, aber nicht im selben Zug in dem diese Karte aktiviert wurde. Nicht auf \"Lucy\" anwendbar",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-eraserhead",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Eraserhead",
+      "artRef": "Aizawa",
+      "effect": "Wähle einen gegnerischen Charakter; deaktiviere seine Fähigkeit für 1 Zug, falls du einen \"My Hero Academia\"-Charakter besitzt deaktiviere sie stattdessen für 1 Runde.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-mastema",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Mastema",
+      "artRef": "",
+      "effect": "Kann nur auf \"Wave\" ausgerüstet werden. Erhöht den Schaden von Grand Fall um 20. Der ausgerüstete Charakter wird nach 2 Runden zerstört",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-vollmond",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Vollmond",
+      "artRef": "",
+      "effect": "Verdoppelt den Schaden von \"Tsukuyomi\" und \"Shamshir\"",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-shamshir",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Shamshir",
+      "artRef": "",
+      "effect": "Neuer Angriff: Schwerthieb 30 (Windangriff)",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-amaterasu",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Amaterasu",
+      "artRef": "Itachi",
+      "effect": "Verbrenne einen gegnerischen Charakter unheilbar, der Charakter mit dieser Verbrennung erhält den doppelten Verbrennungsschaden",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-schwachpunktvisier",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Schwachpunktvisier",
+      "artRef": "",
+      "effect": "Der Charakter macht mit Angriffen 20 zusätzlichen Schaden auf gegnerische Charaktere mit negativem Effekt",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-item-36",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Item 36",
+      "artRef": "",
+      "effect": "Der Charakter der den ausgerüsteten Charakter besiegt, wird zerstört",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-handler-der-unterwelt",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Händler der Unterwelt",
+      "artRef": "",
+      "effect": "Lege zwei Karten vom M-Deck auf den Friedhof und zieh eine vom A-Deck oder umgekehrt",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-verschrotten",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Verschrotten",
+      "artRef": "",
+      "effect": "Wenn der Charakter einen gegnerischen Charakter zerstört, kann er eine Itemkarte zerstören.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-bell",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Bell",
+      "artRef": "Bell",
+      "effect": "kann nur auf \"Yuno\" ausgerüstet werden",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-reinkarnationsgurtel",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Reinkarnationsgürtel",
+      "artRef": "",
+      "effect": "Falls der ausgerüstete Charakter zerstört wird, bounce ihn stattdessen.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-befreiungsschlag",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Befreiungsschlag",
+      "artRef": "",
+      "effect": "Wenn der ausgerüstete Charakter einen gegnerischen Charakter zerstört kannst du diese Karte auf den Friedhof legen um direkt einen zweiten Angriff durchzuführen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-gesetz-des-starkeren",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Gesetz des Stärkeren",
+      "artRef": "",
+      "effect": "Zerstöre alle Charaktere mit einem negativen Effekt, deine Charaktere können in diesem Zug keine Moves nutzen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-shintenshin-no-jutsu",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Shintenshin no Jutsu",
+      "artRef": "Ino",
+      "effect": "Übernimm die Kontrolle über einen gegnerischen Charakter, du kannst weder seine HP verringern noch seine Fähigkeit aktivieren. Zusätzlich kannst du in diesem Zug, und mit diesem Charakter generell, keine direkten Angriffe ausführen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-blitzflammendrachenmodus",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Blitzflammendrachenmodus",
+      "artRef": "",
+      "effect": "Kann nur auf \"Natsu\" ausgerüstet werden. Der ausgerüstete Charakter ist zusätzlich vom Attribut Blitz",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-schatteneisendrachenmodus",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Schatteneisendrachenmodus",
+      "artRef": "",
+      "effect": "Kann nur auf \"Gajeel\" ausgerüstet werden. Der ausgerüstete Charakter ist zusätzlich vom Attribut Dunkel",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-tenrou-jima",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Tenrou Jima",
+      "artRef": "",
+      "effect": "\"Fairy Tail\"-Charaktere sind unzerstörbar (außer bei Einsatz von Iced Shell) und ihre HP können nicht unter 10 gesenkt werden. Macht jedoch ein gegnerischer Angriff mehr Schaden als der angegriffene \"Fairy Tail\"-Charakter HP hat, verliert man einen LP",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-fairy-law",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Fairy Law",
+      "artRef": "Makarov",
+      "effect": "Falls du nur \"Fairy Tail\"-Charaktere kontrollierst: Zerstöre alle gegnerischen Charaktere. Du verlierst 2LP. Du kannst in diesem Zug nicht angreifen.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-bunte-truppe",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Bunte Truppe",
+      "artRef": "",
+      "effect": "Beide Spieler nur einen Charakter jedes Attributs besitzen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-gildenkrieg",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Gildenkrieg",
+      "artRef": "",
+      "effect": "Beide Spieler dürfen nur Charaktere eines Attributs besitzen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-meer",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Meer",
+      "artRef": "",
+      "effect": "\"Juvia\" ist unangreifbar, verhindert aber keine direkten Angriffe und Water Lock sperrt eine Runde länger. \"Noelle\" ist unaufhaltbar solange Valkyrie Dress aktiv ist.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-shinigamiaugen",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Shinigamiaugen",
+      "artRef": "Misa",
+      "effect": "Du darfst dir jeden gegnerischen Charakter auf seiner Hand ansehen und einen als Ziel für \"Death Note\" wählen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-handel-mit-dem-shinigami",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Handel mit dem Shinigami",
+      "artRef": "Ryuk",
+      "effect": "Zahle 1 LP und durchsuche dein Deck nach \"Shinigamiaugen\" oder, falls du \"Shinigamiaugen\" besitzt, nach \"Death Note\"",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-kakegurui",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Kakegurui",
+      "artRef": "Yumeko",
+      "effect": "Wirf eine Münze. Sagst du das richtige Ergebnis voraus spiele einen Charakter eines gewählten Attributs aus dem Deck aus, wenn nicht zerstöre alle deine Charaktere mit einem von dir gewählten Attribut, welches bestimmt der Gegner",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-roter-faden-des-schicksals",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Roter Faden des Schicksals",
+      "artRef": "Vanessa",
+      "effect": "Falls ein \"Black Clover\"-Charakter durch Kampf zerstört werden würde: Du kannst 1 Karte abwerfen um die Zerstörung zu verhindern. Falls du \"Charmy\" besitzt kannst du einmal pro Zug stattdessen eine Karte vom M-Deck auf den Friedhof legen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-komm-in-meinen-orden",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Komm in meinen Orden!",
+      "artRef": "",
+      "effect": "Durchsuche dein Deck nach einem \"Black Clover\"-Charakter. Falls du \"Yami\" besitzt kannst du ihn stattdessen ausspielen indem du 1 LP zahlst (\"Yami\" kann nicht durch diese Karte ausgespielt werden)",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-spuren-der-schlacht",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Spuren der Schlacht",
+      "artRef": "",
+      "effect": "Wenn du mehr Charaktere in deinem Friedhof hast als der Gegner in seinem verursachen deine Charaktere 10 Schaden mehr. Hat ein Spieler 5 Charaktere mehr in seinem Friedhof als der Gegner verursachen seine Charaktere noch 10 Schaden mehr.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-haifischbecken",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Haifischbecken",
+      "artRef": "",
+      "effect": "Falls \"Meer\" aktiv ist: Durchsuche dein Deck nach \"Kisame\" oder \"Samehada\"",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-einseitiger-kampf",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Einseitiger Kampf",
+      "artRef": "",
+      "effect": "Sage eines deiner gewählten Attribute an; Charaktere des Attributs können nicht angreifen, Charaktere des anderen gewählten Attributs müssen angreifen falls möglich",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-samehada",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Samehada",
+      "artRef": "Samehada",
+      "effect": "Kann nur auf \"Kisame\" aufgerüstet werden. Falls der ausgerüstete Charakter Schaden verursacht: Lege 1 Zähler auf den angegriffenen Charakter (max 2). Magieangriffe von Charakteren mit diesen Zählern verursachen 10 Schaden weniger pro Zähler.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-devil-slayer",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Devil Slayer",
+      "artRef": "Gray (Devil Slayer)",
+      "effect": "Kann nur auf \"Gray\" ausgerüstet werden. Vereiste Charaktere werden zerstört. Du kannst eine beliebige Anzahl \"Fairy Tail\"-\"Gray\" von deinem Deck auf den Friedhof legen, vereise dieselbe Anzahl Charaktere",
+      "conditionalQuickAnime": null,
+      "maxCopies": 1
+    },
+    {
+      "id": "item-funfergespann",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Fünfergespann",
+      "artRef": "Quintuplets",
+      "effect": "Wähle 5 Charaktere aus deinem Deck mit unterschiedlichen Attributen. Nimm in der gegnerischen End-Phase einen davon auf die Hand und misch den Rest ins Deck.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-star-dress",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Star Dress",
+      "artRef": "Lucy",
+      "effect": "Kann nur auf \"Fairy Tail\"-Lucy ausgerüstet werden. Falls eine \"Fairy Tail\"-Lucy ausgespielt wird und sie der einzige Charakter ist den du besitzt: Du kannst diese Karte vom Ausrüstungsdeck ausspielen. Wende bei Aktivierung von \"Schlüssel\"-Karten die Star Dress-Effekte auf den hiermit ausgerüsteten Charakter an, nur der letzte Star Dress Effekt bleibt aktiv.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-schlussel-aquarius",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "A",
+      "name": "Schlüssel: Aquarius",
+      "artRef": "",
+      "effect": "Kommt ins A-Deck. Kann nur aktiviert werden falls du eine \"Fairy Tail\" Lucy besitzt. Ungenutzt ALLES. 40 Flächenschaden 4 außer gegen Wassercharaktere, \"Meer\" und \"Star Dress\". Bounce alle Wassercharaktere außer \"Fairy Tail\"-\"Lucy\". Du gehst in die End-Phase. Star Dress: Nimm das Attribut Wasser an. Du kannst maximal 3 \"Schlüssel\"-Karten in einer Runde ausspielen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-schlussel-taurus",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Schlüssel: Taurus",
+      "artRef": "",
+      "effect": "Kommt ins A-Deck. Kann nur aktiviert werden falls du eine \"Fairy Tail\" Lucy besitzt. Verursache 40 Schaden bei einem gegnerischen Charakter und zerstöre das Item hinter ihm. Star Dress: Nimm das Attribut Kampf an. Neuer Move: Erdwelle (macht Erde-Schaden, greift gegenüberliegenden Charakter an, Flächenschaden 1) 30 Du kannst maximal 3 \"Schlüssel\"-Karten in einer Runde ausspielen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-schlussel-cancer",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Schlüssel: Cancer",
+      "artRef": "",
+      "effect": "Kann nur aktiviert werden falls du eine \"Fairy Tail\"-\"Lucy\" besitzt. Zerstöre alle gegnerischen Equip-Items. Du kannst maximal 3 \"Schlüssel\"-Karten in einer Runde ausspielen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-schlussel-virgo",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Schlüssel: Virgo",
+      "artRef": "",
+      "effect": "Kann nur aktiviert werden falls du eine \"Fairy Tail\"-\"Lucy\" besitzt. Der ausgerüstete Charakter ist für eine Runde unangreifbar. Star Dress: Nimm das Attribut Erde an. Du kannst maximal 3 \"Schlüssel\"-Karten in einer Runde ausspielen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-schlussel-sagittarius",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Schlüssel: Sagittarius",
+      "artRef": "",
+      "effect": "Kann nur aktiviert werden falls du eine \"Fairy Tail\"-\"Lucy\" besitzt. Zerstöre ein Item. Star Dress: Unaufhaltbar. Du kannst maximal 3 \"Schlüssel\"-Karten in einer Runde ausspielen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-schlussel-leo",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Schlüssel: Leo",
+      "artRef": "",
+      "effect": "Kommt ins A-Deck. Kann nur aktiviert werden falls du eine \"Fairy Tail\"-\"Lucy\" besitzt. Verursache 50 Schaden bei einem Charakter. Star Dress: Lucy-Kick macht 10 Schaden mehr. Du kannst maximal 3 \"Schlüssel\"-Karten in einer Runde ausspielen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 2
+    },
+    {
+      "id": "item-schlussel-aries",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Schlüssel: Aries",
+      "artRef": "",
+      "effect": "Kann nur aktiviert werden falls du eine \"Fairy Tail\"-\"Lucy\" besitzt. Sperre einen gegnerischen Charakter für 1 Runde. Star Dress: Neuer Move: Wool Shield (Lucy erhält 1 Schild). Du kannst maximal 3 \"Schlüssel\"-Karten in einer Runde ausspielen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-gambler",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Gambler",
+      "artRef": "Sora/Shiro",
+      "effect": "Wirf eine Münze. Sagst du das richtige Ergebnis voraus, ziehe eine Karte vom M-Deck oder A-Deck, oder wirf eine weiter Münze. Sagst du erneut das richtige Ergebnis voraus, darfst du beliebig 3 Karten ziehen, falls nicht darfst du keine Karte ziehen, dein Gegner aber 2.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-edo-tensei",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Edo Tensei",
+      "artRef": "Kabuto in cool",
+      "effect": "Statt deiner Gratisbeschwörung kannst du in diesem Zug einen \"Naruto\" Charakter vom Friedhof ausspielen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-notfallversorgung",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Notfallversorgung",
+      "artRef": "",
+      "effect": "Heilende Effekte dieses Charakters werden um 10 verstärkt. Du kannst einmal einen unheilbaren Effekt heilen indem du diese Ausrüstung zerstörst",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-menschenmarionette",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Menschenmarionette",
+      "artRef": "Sasori",
+      "effect": "Statt deiner Gratisbeschwörung: Lege einen Charakter mit maximal 90 HP im Friedhof des Gegners auf deine Spielfeldseite. Du kannst seine HP nicht verringern. Zusätzlich kannst du in diesem Zug, und mit diesem Charakter generell, keine direkten Angriffe ausführen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-kunst-der-explosion",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Kunst der Explosion",
+      "artRef": "Deidara",
+      "effect": "Zerstöre einen deiner Charaktere, dann verursache 30 Flächenschaden 4",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-kopfgeld",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Kopfgeld",
+      "artRef": "Kakuzu",
+      "effect": "Dein Gegner legt eine Kopfgeldmarke auf einen seiner Charaktere. Zerstörst du einen Charakter mit Kopfgeldmarke darfst du beliebig 2 ziehen.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-akatsuki-versammlung",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Akatsuki-Versammlung",
+      "artRef": "Akatsuki",
+      "effect": "Wenn du folgende Karten ausgespielt hast gewinnst du: Kisame, Amaterasu, Hidan, Kopfgeld, Menschenmarionette, Kunst der Explosion. Du kannst statt deiner Gratisbeschwörung 1 LP zahlen um Kisame oder Hidan auszuspielen. Falls Akatsuki zerstört wird kannst du stattdessen Akatsuki abwerfen/millen.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-raid-suit",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Raid-Suit",
+      "artRef": "",
+      "effect": "Kann nur auf \"Reiju\" oder \"Sanji\" ausgerüstet werden. Immun gegen Feuer und Verbrennung. Angriffe verursachen +20 dmg",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-room",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Room",
+      "artRef": "Law",
+      "effect": "Du kannst zweimal pro Runde eine Karte in eine andere passende Zone auf derselben Spielfeldseite legen (du kannst diesen Effekt als Reaktion benutzen)",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-zorros-schwert",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Zorros Schwert",
+      "artRef": "",
+      "effect": "Kann nur an Zorro ausgerüstet werden. Es können mehrere Exemplare dieser Karte an Zorro ausgerüstet werden, lege sie dafür übereinander.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-lesezeichen",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Lesezeichen",
+      "artRef": "Chrollos Lesezeichen",
+      "effect": "Kann nur auf \"Chrollo\" ausgerüstet werden (Die Fähigkeit kann zusätzlich in Move 2 speichern)",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-observationshaki",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Observationshaki",
+      "artRef": "",
+      "effect": "Schaue dir die obere Karte deines Decks an. Lege sie entweder wieder oben drauf oder unter das Deck. Wenn du einen \"One Piece\"-Charakter auf dem Feld hast, kannst du diesen Effekt zusätzlich beim Gegner ausführen",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-fanservice",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Fanservice",
+      "artRef": "",
+      "effect": "Alle Equips auf dem Feld kommen unter das A-Deck der Besitzer (Besitzer der Equips entscheidet die Reihenfolge)",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-jutsu-des-tausches",
+      "kind": "item",
+      "itemType": "Quick",
+      "deck": "A",
+      "name": "Jutsu des Tausches",
+      "artRef": "Holz",
+      "effect": "Falls ein \"Naruto\"-Charakter als Ziel von einem Move gewählt wird kannst du diese Karte abwerfen um jeglichen Schaden und Effekte durch den Move zu verhindern.",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-dimensionsriss",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Dimensionsriss",
+      "artRef": "",
+      "effect": "Wähle einen Anime. Der ausgerüstete Charakter gehört jetzt zu diesem Anime statt zu seinem Ursprünglichem",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-wall-nirvana",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Wall Nirvana",
+      "artRef": "Emoto (Dead Account)",
+      "effect": "Wähle einen Charakter. Dieser wird für 1 Runde unbesiegbar. Falls du einen \"Dead Account\" Charakter besitzt ist diese Karte ein Quick-Item",
+      "conditionalQuickAnime": "Dead Account",
+      "maxCopies": 3
+    },
+    {
+      "id": "item-geass",
+      "kind": "item",
+      "itemType": "Equip",
+      "deck": "A",
+      "name": "Geass",
+      "artRef": "Geass",
+      "effect": "Neuer Move: Geass (Wähle einen gegnerischen Charakter und lasse ihn seine aktive Fähigkeit oder einen seiner Moves gegen einen beliebigen Charakter nutzen. Dieser Move kann nur einmal gegen jeden gegnerischen Charakter genutzt werden.)",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-auge-um-auge",
+      "kind": "item",
+      "itemType": "Normal",
+      "deck": "M",
+      "name": "Auge um Auge",
+      "artRef": "",
+      "effect": "Du kannst eine der genannten Karten abwerfen um eine andere aus dem Deck zu suchen: \"Amaterasu\" \"Sasuke\" \"Neji\" \"Shinigamiaugen\" \"Geass\" \"Kakashi\"",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    },
+    {
+      "id": "item-deine-armut-kotzt-mich-an",
+      "kind": "item",
+      "itemType": "Perma",
+      "deck": "M",
+      "name": "Deine Armut kotzt mich an",
+      "artRef": "",
+      "effect": "Du hast keine Gratisbeschwörung mehr, dein Freibetrag erhöht sich um 20 HP",
+      "conditionalQuickAnime": null,
+      "maxCopies": 3
+    }
+  ]
+}

@@ -1,0 +1,295 @@
+import { useState } from "react";
+import { getCard } from "../../shared/cards";
+import type { BoardCharacter, CardDefinition } from "../../shared/types";
+import { ATTRIBUTE_STYLE, ITEM_STYLE, statusBadgeClass } from "../lib/theme";
+
+interface CardTileProps {
+  cardId: string;
+  boardChar?: BoardCharacter | null;
+  selected?: boolean;
+  highlight?: "playable" | "target" | "danger" | null;
+  compact?: boolean;
+  onClick?: () => void;
+  onInspect?: () => void;
+}
+
+export function CardTile({
+  cardId,
+  boardChar,
+  selected,
+  highlight,
+  compact,
+  onClick,
+  onInspect,
+}: CardTileProps) {
+  const card = getCard(cardId);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const isChar = card.kind === "character";
+  const attrStyle = isChar ? ATTRIBUTE_STYLE[card.attribute] : null;
+  const itemStyle = !isChar ? ITEM_STYLE[card.itemType] : null;
+
+  const ringClass = selected
+    ? "ring-2 ring-indigo-400 shadow-lg shadow-indigo-500/30 scale-[1.02]"
+    : highlight === "target"
+      ? "ring-2 ring-rose-400 shadow-lg shadow-rose-500/30 animate-pulse"
+      : highlight === "playable"
+        ? "ring-2 ring-emerald-400/80 shadow-md shadow-emerald-500/20"
+        : "";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onMouseEnter={onInspect}
+      className={`group relative flex flex-col justify-between rounded-xl border text-left transition-all bg-gradient-to-b overflow-hidden select-none ${
+        isChar ? `${attrStyle!.bg} ${attrStyle!.border}` : `${itemStyle!.bg} ${itemStyle!.border}`
+      } ${ringClass} ${compact ? "w-28 h-36 p-1.5" : "w-32 h-44 p-2"} hover:brightness-110 cursor-pointer`}
+    >
+      {/* Optional custom artwork from /public/cards/<cardId>.png */}
+      {!imgFailed && (
+        <img
+          src={`/cards/${card.id}.png`}
+          alt=""
+          onError={() => setImgFailed(true)}
+          className="absolute inset-0 h-full w-full object-cover opacity-25 pointer-events-none"
+        />
+      )}
+
+      {/* Top row: Name + HP / Deck badge */}
+      <div className="relative z-10 flex items-start justify-between gap-1">
+        <div className="min-w-0">
+          <div className="truncate text-[11px] font-bold leading-tight text-white drop-shadow">
+            {card.name}
+          </div>
+          <div className="truncate text-[9px] text-slate-300/90">
+            {isChar ? card.anime : itemStyle!.label}
+          </div>
+        </div>
+        {isChar ? (
+          <div className="shrink-0 rounded-md bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-300 border border-emerald-500/40">
+            {boardChar ? `${boardChar.currentHp}/${boardChar.maxHp}` : `${card.hp}`}
+          </div>
+        ) : (
+          <span
+            className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-bold border ${
+              card.deck === "A"
+                ? "bg-sky-500/25 text-sky-200 border-sky-400/50"
+                : "bg-amber-500/20 text-amber-200 border-amber-500/50"
+            }`}
+          >
+            {card.deck}
+          </span>
+        )}
+      </div>
+
+      {/* Middle emblem / info */}
+      <div className="relative z-10 my-auto flex flex-col gap-1">
+        {isChar ? (
+          <div className="flex flex-wrap items-center gap-1">
+            <span className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-semibold border ${attrStyle!.badge}`}>
+              {attrStyle!.icon} {card.attribute}
+            </span>
+            {boardChar?.extraAttributes.map((ea) => (
+              <span
+                key={ea}
+                className={`inline-flex items-center rounded px-1 py-0.5 text-[8px] font-semibold border ${ATTRIBUTE_STYLE[ea].badge}`}
+              >
+                +{ea}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="line-clamp-3 text-[9px] leading-snug text-slate-200/90">
+            {card.effect}
+          </p>
+        )}
+
+        {/* Board Character live stats: shields, counters, statuses, equips */}
+        {boardChar && (
+          <div className="flex flex-wrap gap-0.5">
+            {boardChar.shields > 0 && (
+              <span className="rounded bg-cyan-500/30 px-1 text-[9px] font-bold text-cyan-100 border border-cyan-400/60">
+                🛡️{boardChar.shields}
+              </span>
+            )}
+            {boardChar.counters > 0 && (
+              <span className="rounded bg-amber-500/30 px-1 text-[9px] font-bold text-amber-100 border border-amber-400/60">
+                ⚡{boardChar.counters}
+              </span>
+            )}
+            {boardChar.bonusDamage > 0 && (
+              <span className="rounded bg-orange-500/30 px-1 text-[9px] font-bold text-orange-100 border border-orange-400/60">
+                +{boardChar.bonusDamage}
+              </span>
+            )}
+            {boardChar.equips.length > 0 && (
+              <span className="rounded bg-emerald-500/30 px-1 text-[9px] font-bold text-emerald-100 border border-emerald-400/60">
+                🗡️{boardChar.equips.length}
+              </span>
+            )}
+            {boardChar.statuses.slice(0, 3).map((st) => (
+              <span key={st} className={`rounded px-1 text-[8px] font-semibold ${statusBadgeClass(st)}`}>
+                {st.slice(0, 6)}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom bar: moves preview or banlist */}
+      <div className="relative z-10 flex items-center justify-between gap-1 text-[9px] text-slate-300/90 border-t border-white/10 pt-1">
+        {isChar ? (
+          <span className="truncate">
+            {boardChar?.movedThisTurn ? "✓ Move genutzt" : `${card.moves.length} Move(s)`}
+          </span>
+        ) : (
+          <span className="truncate">{card.artRef || itemStyle!.label}</span>
+        )}
+        {card.maxCopies < 3 && (
+          <span className="shrink-0 rounded bg-rose-600/80 px-1 text-[8px] font-bold text-white">
+            Max {card.maxCopies}
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
+
+export function CardDetailPanel({
+  card,
+  boardChar,
+}: {
+  card: CardDefinition;
+  boardChar?: BoardCharacter | null;
+}) {
+  const isChar = card.kind === "character";
+  const attrStyle = isChar ? ATTRIBUTE_STYLE[card.attribute] : null;
+  const itemStyle = !isChar ? ITEM_STYLE[card.itemType] : null;
+
+  return (
+    <div
+      className={`rounded-xl border p-3 bg-gradient-to-b ${
+        isChar ? `${attrStyle!.bg} ${attrStyle!.border}` : `${itemStyle!.bg} ${itemStyle!.border}`
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-base font-bold text-white leading-tight">{card.name}</h3>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+            {isChar ? (
+              <>
+                <span className={`rounded px-1.5 py-0.5 font-semibold border ${attrStyle!.badge}`}>
+                  {attrStyle!.icon} {card.attribute}
+                  {card.secondaryAttributes.length > 0 ? ` / ${card.secondaryAttributes.join("/")}` : ""}
+                </span>
+                <span className="rounded bg-slate-900/70 px-1.5 py-0.5 text-slate-200 border border-slate-700">
+                  {boardChar?.overrideAnime || card.anime}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className={`rounded px-1.5 py-0.5 font-semibold border ${itemStyle!.badge}`}>
+                  {itemStyle!.label}
+                </span>
+                <span className="rounded bg-slate-900/70 px-1.5 py-0.5 text-slate-200 border border-slate-700">
+                  {card.deck}-Deck
+                </span>
+                {card.artRef && <span className="text-slate-300">({card.artRef})</span>}
+              </>
+            )}
+            {card.maxCopies < 3 && (
+              <span className="rounded bg-rose-600/80 px-1.5 py-0.5 font-bold text-white">
+                Banlist: Max {card.maxCopies}
+              </span>
+            )}
+          </div>
+        </div>
+        {isChar && (
+          <div className="rounded-lg bg-slate-950/80 px-2.5 py-1 text-right border border-emerald-500/40">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400">HP</div>
+            <div className="text-sm font-extrabold text-emerald-300">
+              {boardChar ? `${boardChar.currentHp} / ${boardChar.maxHp}` : card.hp}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {isChar ? (
+        <div className="mt-3 space-y-2 text-xs">
+          <div className="rounded-lg bg-slate-950/60 p-2 border border-white/10">
+            <div className="flex items-center justify-between text-[11px] font-bold text-indigo-300">
+              <span>Fähigkeit: {card.ability.name}</span>
+              {boardChar && (
+                <span className={boardChar.abilityUsed ? "text-rose-400" : "text-emerald-400"}>
+                  {boardChar.abilityDisabled
+                    ? "Deaktiviert"
+                    : boardChar.abilityUsed
+                      ? "Verbraucht"
+                      : card.ability.likelyPassive
+                        ? "Passiv"
+                        : "Bereit (1x)"}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-slate-200 leading-relaxed">
+              {card.ability.description || card.ability.raw}
+            </p>
+          </div>
+
+          {card.moves.map((m, idx) => (
+            <div key={idx} className="rounded-lg bg-slate-950/60 p-2 border border-white/10">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-amber-200">
+                  Move {idx + 1}: {m.name}
+                </span>
+                {m.isAttack && (
+                  <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[11px] font-bold text-rose-200 border border-rose-500/50">
+                    ⚔️ {m.damageFormula || (m.damage !== null ? `${m.damage} DMG` : "Angriff")}
+                  </span>
+                )}
+              </div>
+              {m.description && <p className="mt-1 text-slate-200 leading-relaxed">{m.description}</p>}
+            </div>
+          ))}
+
+          {boardChar && (boardChar.equips.length > 0 || boardChar.statuses.length > 0 || boardChar.notes) && (
+            <div className="rounded-lg bg-slate-950/60 p-2 border border-white/10 space-y-1.5">
+              {boardChar.equips.length > 0 && (
+                <div>
+                  <span className="text-[10px] uppercase text-emerald-300 font-bold">Ausgerüstet: </span>
+                  {boardChar.equips.map((eq, i) => (
+                    <span
+                      key={eq.instanceId}
+                      className="mr-1 inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] text-emerald-200 border border-emerald-500/40"
+                    >
+                      {getCard(eq.cardId).name}
+                      {i < boardChar.equips.length - 1 ? "" : ""}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {boardChar.statuses.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {boardChar.statuses.map((st) => (
+                    <span key={st} className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${statusBadgeClass(st)}`}>
+                      {st}
+                      {boardChar.incurableStatuses.includes(st) ? " (Unheilbar)" : ""}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {boardChar.notes && (
+                <div className="text-[11px] text-amber-200">📝 Notiz: {boardChar.notes}</div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="mt-3 rounded-lg bg-slate-950/60 p-2.5 text-xs text-slate-100 leading-relaxed border border-white/10">
+          {card.effect}
+        </div>
+      )}
+    </div>
+  );
+}
