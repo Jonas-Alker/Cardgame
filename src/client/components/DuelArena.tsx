@@ -15,7 +15,7 @@ import {
   Swords,
   Wrench,
 } from "lucide-react";
-import { useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ALL_CARDS, getCard, getCharacterCard, getItemCard } from "../../shared/cards";
 import { canCharacterAttackDirect, getCharacterMoves, isItemQuickNow } from "../../shared/engine";
 import {
@@ -102,6 +102,7 @@ export function DuelArena({
   const [annihilateName, setAnnihilateName] = useState("");
   const [choiceTextInput, setChoiceTextInput] = useState("");
   const [showSandboxBar, setShowSandboxBar] = useState(false);
+  const [autoPass, setAutoPass] = useState(false);
   const [draggingCard, setDraggingCard] = useState<{
     instanceId: string;
     cardId: string;
@@ -134,7 +135,21 @@ export function DuelArena({
 
   const isMyTurn = view.activeSeat === mySeat;
   const hasPriority = view.prioritySeat === mySeat;
+  const needsMyDraw = view.phase === "DRAW" && isMyTurn && !view.drawStepCompleted && hasPriority;
   const mustDiscardEnd = view.phase === "END" && isMyTurn && (me.handM?.length ?? 0) > 5;
+
+  // Optional Auto-Pass for reaction windows (never skips manual Draw or own Main/Battle turns)
+  useEffect(() => {
+    if (!autoPass) return;
+    if (!hasPriority || needsMyDraw || view.pendingChoice !== null || view.winner !== null) return;
+    const isReactionOnly =
+      !isMyTurn || (view.chain.length > 0 && view.consecutivePasses >= 1);
+    if (!isReactionOnly) return;
+    const t = window.setTimeout(() => {
+      onAction({ type: "PASS_PRIORITY" });
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [autoPass, hasPriority, needsMyDraw, isMyTurn, view.chain.length, view.consecutivePasses, view.pendingChoice, view.winner, view.seq, onAction]);
 
   function copyRoomLink() {
     const shareUrl = shareRoomUrl(view.roomCode);
@@ -146,6 +161,12 @@ export function DuelArena({
   function checkCanPlayHandCard(inst: CardInstance): { ok: boolean; reason?: string } {
     const card = getCard(inst.cardId);
     if (view.phase === "DRAW") {
+      if (!view.drawStepCompleted) {
+        return {
+          ok: false,
+          reason: `Ziehe zuerst deine Karte(n) – klicke auf dein leuchtendes Deck oder rechts auf „Karten ziehen“!`,
+        };
+      }
       if (card.kind === "item") {
         const quick = isItemQuickNow(
           {
@@ -166,7 +187,7 @@ export function DuelArena({
       }
       return {
         ok: false,
-        reason: `Noch in der Draw-Phase! Erst auf „✓ Weiter → Main-Phase“ klicken, um Karten auszuspielen.`,
+        reason: `Noch in der Draw-Phase! Erst rechts auf „✓ Weiter → Main-Phase“ klicken.`,
       };
     }
     if (!hasPriority) {
@@ -788,27 +809,6 @@ export function DuelArena({
         {/* Right quick tools */}
         <div className="flex items-center gap-1.5">
           <button
-            onClick={() => onAction({ type: "SANDBOX_ROLL_DIE", sides: 6 })}
-            title="Würfel 1-6 (Momobami etc.)"
-            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
-          >
-            🎲 W6
-          </button>
-          <button
-            onClick={() => onAction({ type: "SANDBOX_ROLL_DIE", sides: 9 })}
-            title="Würfel 1-9 (Kyte Crazy Slots)"
-            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
-          >
-            🎲 W9
-          </button>
-          <button
-            onClick={() => onAction({ type: "SANDBOX_FLIP_COIN" })}
-            title="Münze werfen (Gambler / Kakegurui)"
-            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
-          >
-            🪙
-          </button>
-          <button
             onClick={onOpenRuleset}
             title="Regelwerk, Glossar & Banlist nachschlagen"
             className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-slate-800 cursor-pointer"
@@ -832,6 +832,24 @@ export function DuelArena({
       {showSandboxBar && (
         <div className="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-950/25 px-3 py-2 text-xs">
           <span className="font-bold text-amber-300">Hybrid-Werkzeuge:</span>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_ROLL_DIE", sides: 6 })}
+            className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
+          >
+            🎲 W6
+          </button>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_ROLL_DIE", sides: 9 })}
+            className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
+          >
+            🎲 W9
+          </button>
+          <button
+            onClick={() => onAction({ type: "SANDBOX_FLIP_COIN" })}
+            className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
+          >
+            🪙 Münze
+          </button>
           <button
             onClick={() => onAction({ type: "SANDBOX_DRAW", deck: "M" })}
             className="rounded bg-slate-900 border border-slate-700 px-2 py-1 hover:bg-slate-800 cursor-pointer"
@@ -1199,49 +1217,6 @@ export function DuelArena({
             </div>
           )}
 
-          {/* CHAIN / REACTION OVERLAY */}
-          {view.chain.length > 0 && (
-            <div className="rounded-xl border border-violet-500/70 bg-violet-950/50 p-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-violet-300">
-                  ⛓️ Aktive Reaktionskette (LIFO – oberstes löst zuerst auf!)
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {view.chain.map((link, idx) => (
-                    <span
-                      key={link.id}
-                      className={`rounded-lg px-2 py-1 text-xs font-semibold border ${
-                        link.negated || link.destroyed
-                          ? "bg-rose-950/80 border-rose-500/50 text-rose-300 line-through"
-                          : "bg-slate-900/90 border-violet-400/50 text-white"
-                      }`}
-                    >
-                      #{idx + 1} {link.label}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {showSandboxBar && (
-                  <button
-                    onClick={() => onAction({ type: "SANDBOX_NEGATE_CHAIN_TOP" })}
-                    className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                  >
-                    Oberstes negieren
-                  </button>
-                )}
-                {hasPriority && (
-                  <button
-                    onClick={() => onAction({ type: "PASS_PRIORITY" })}
-                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 shadow-lg cursor-pointer"
-                  >
-                    ✓ Nicht reagieren (Passen)
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
           {/* OPPONENT INFO & HAND */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-2.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1408,282 +1383,13 @@ export function DuelArena({
             </div>
           </div>
 
-          {/* CENTER ACTION BAR (Phase Controls & Active Prompts) */}
-          <div className="rounded-xl border border-indigo-500/35 bg-slate-900/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-            {/* Active Pending Intent Prompt */}
-            {pending?.kind === "SUMMON" && summonCardDef ? (
-              <div className="flex flex-wrap items-center gap-2 w-full">
-                <span className="text-xs font-bold text-indigo-300">
-                  Beschwöre {summonCardDef.name} ({summonCardDef.hp} HP):
-                </span>
-                <button
-                  disabled={
-                    me.freeSummonUsed ||
-                    (![summonCardDef.attribute, ...summonCardDef.secondaryAttributes].some((a) =>
-                      me.chosenAttributes.includes(a)
-                    ) &&
-                      !(
-                        (summonCardDef.name === "Kisame" || summonCardDef.name === "Hidan") &&
-                        me.items.some((it) => it && getCard(it.cardId).name === "Akatsuki-Versammlung")
-                      ))
-                  }
-                  onClick={() => setPending({ ...pending, useFreeSummon: true })}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold border cursor-pointer disabled:opacity-35 ${
-                    pending.useFreeSummon
-                      ? "bg-emerald-600 border-emerald-400 text-white"
-                      : "bg-slate-950 border-slate-700 text-slate-300"
-                  }`}
-                >
-                  ✨ Gratisbeschwörung
-                </button>
-                <button
-                  onClick={() => setPending({ ...pending, useFreeSummon: false })}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold border cursor-pointer ${
-                    !pending.useFreeSummon
-                      ? "bg-amber-600 border-amber-400 text-white"
-                      : "bg-slate-950 border-slate-700 text-slate-300"
-                  }`}
-                >
-                  ⚡ HP zahlen (Freibetrag: {me.hpAllowanceRemaining} HP)
-                </button>
-
-                {!pending.useFreeSummon && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    {me.characters.map((ch, z) => {
-                      if (!ch) return null;
-                      const paid = pending.hpPayments[z] ?? 0;
-                      return (
-                        <span key={z} className="inline-flex items-center gap-1 rounded bg-slate-950 px-2 py-0.5 border border-slate-700">
-                          {getCard(ch.cardId).name} ({ch.currentHp}):
-                          <button
-                            onClick={() =>
-                              setPending({
-                                ...pending,
-                                hpPayments: { ...pending.hpPayments, [z]: Math.max(0, paid - 10) },
-                              })
-                            }
-                            className="px-1 text-rose-300 font-bold cursor-pointer"
-                          >
-                            −
-                          </button>
-                          <strong className="text-amber-300">{paid}</strong>
-                          <button
-                            onClick={() =>
-                              setPending({
-                                ...pending,
-                                hpPayments: { ...pending.hpPayments, [z]: Math.min(ch.currentHp, paid + 10) },
-                              })
-                            }
-                            className="px-1 text-emerald-300 font-bold cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </span>
-                      );
-                    })}
-                    <span className={summonPaymentValid ? "text-emerald-300 font-bold" : "text-rose-400 font-bold"}>
-                      {summonPaymentValid
-                        ? "→ Klicke eine freie eigene Zone!"
-                        : `Noch ${Math.max(0, neededFromAllowance - me.hpAllowanceRemaining)} HP von Charakteren nötig`}
-                    </span>
-                  </div>
-                )}
-
-                {pending.useFreeSummon && (
-                  <span className="text-xs font-bold text-emerald-300">→ Klicke eine freie eigene Charakterzone!</span>
-                )}
-
-                <button
-                  onClick={() => setPending(null)}
-                  className="ml-auto rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 hover:bg-slate-700 cursor-pointer"
-                >
-                  Abbrechen
-                </button>
-              </div>
-            ) : pending?.kind === "PLAY_ITEM" ? (
-              <div className="flex flex-wrap items-center gap-2 w-full">
-                <span className="text-xs font-bold text-sky-300">
-                  Item "{getCard(pending.cardId).name}":
-                  {pending.needsTarget === "equip"
-                    ? " Klicke einen eigenen Charakter zum Ausrüsten!"
-                    : " Klicke ein Ziel auf dem Feld ODER direkt ohne Ziel aktivieren:"}
-                </span>
-                {pending.needsTarget !== "equip" && (
-                  <button
-                    onClick={() => {
-                      onAction({
-                        type: "PLAY_ITEM",
-                        instanceId: pending.instanceId,
-                        fromHand: pending.fromHand,
-                      });
-                      setPending(null);
-                    }}
-                    className="rounded-lg bg-sky-600 px-3 py-1 text-xs font-bold text-white hover:bg-sky-500 cursor-pointer"
-                  >
-                    ⚡ Jetzt aktivieren
-                  </button>
-                )}
-                <button
-                  onClick={() => setPending(null)}
-                  className="ml-auto rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 cursor-pointer"
-                >
-                  Abbrechen
-                </button>
-              </div>
-            ) : pending?.kind === "USE_MOVE" ? (
-              <div className="flex flex-wrap items-center gap-2 w-full">
-                <span className="text-xs font-bold text-rose-300">
-                  ⚔️ Ziel wählen für Move! Klicke einen Charakter
-                </span>
-                {canCharacterAttackDirect({
-                  ...opp,
-                  deckList: null,
-                  mainDeck: [],
-                  equipDeck: [],
-                  handM: [],
-                  handA: [],
-                  kuromeKilledLastRound: [],
-                  kuromeKilledThisRound: [],
-                  roterFadenMillUsedTurn: -1,
-                  interactedAnyThisTurn: false,
-                }) && (
-                  <button
-                    onClick={() => {
-                      onAction({
-                        type: "USE_MOVE",
-                        charZone: pending.charZone,
-                        moveIndex: pending.moveIndex,
-                        targetSeat: oppSeat,
-                        targetZone: "DIRECT",
-                      });
-                      setPending(null);
-                    }}
-                    className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-bold text-white hover:bg-rose-500 animate-pulse cursor-pointer"
-                  >
-                    💥 Direkter Angriff auf {opp.name} (−1 LP)
-                  </button>
-                )}
-                <button
-                  onClick={() => setPending(null)}
-                  className="ml-auto rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 cursor-pointer"
-                >
-                  Abbrechen
-                </button>
-              </div>
-            ) : pending?.kind === "SWAP_CHAR" ? (
-              <div className="flex items-center justify-between w-full text-xs">
-                <span className="font-bold text-amber-300">
-                  🔄 Room / Mirror Shift: Klicke die Ziel-Charakterzone auf derselben Spielfeldseite!
-                </span>
-                <button
-                  onClick={() => setPending(null)}
-                  className="rounded bg-slate-800 px-2 py-1 text-slate-300 cursor-pointer"
-                >
-                  Abbrechen
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-                  <span className="font-bold text-white">Phase: {view.phase}</span>
-                  {view.phase === "DRAW" && hasPriority && !isMyTurn && (
-                    <span className="rounded bg-amber-500/20 border border-amber-400/60 px-2 py-0.5 text-amber-200 font-bold">
-                      Reaktionsfenster ({me.name}): Weiter klicken für {opp.name}s Main-Phase!
-                    </span>
-                  )}
-                  {view.phase === "MAIN" && isMyTurn && (
-                    <>
-                      <span className="rounded bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 text-emerald-200">
-                        Gratis: {me.freeSummonUsed ? "Verbraucht" : "Bereit"}
-                      </span>
-                      <span className="rounded bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-amber-200">
-                        Freibetrag: {me.hpAllowanceRemaining} HP
-                      </span>
-                      <span className="hidden md:inline text-[11px] text-slate-400">
-                        💡 Karte ziehen oder anklicken zum Ausspielen
-                      </span>
-                    </>
-                  )}
-                  {isMyTurn && me.cannotSummonThisTurn && (
-                    <span className="rounded bg-rose-500/20 border border-rose-500/50 px-2 py-0.5 text-rose-200 font-bold">
-                      🚫 Beschwörung gesperrt
-                    </span>
-                  )}
-                  {isMyTurn && (me.cannotAttackThisTurn || me.cannotUseMovesThisTurn) && (
-                    <span className="rounded bg-rose-500/20 border border-rose-500/50 px-2 py-0.5 text-rose-200 font-bold">
-                      🚫 {me.cannotUseMovesThisTurn ? "Keine Moves" : "Keine Angriffe"}
-                    </span>
-                  )}
-                  {isMyTurn && me.cannotDrawMainThisTurn && (
-                    <span className="rounded bg-amber-500/20 border border-amber-500/50 px-2 py-0.5 text-amber-200 font-bold">
-                      🚫 Kein M-Ziehen
-                    </span>
-                  )}
-                  {isMyTurn && me.strategistCharZone !== null && (
-                    <span className="rounded bg-indigo-500/20 border border-indigo-400/50 px-2 py-0.5 text-indigo-200 font-bold">
-                      🎯 Stratege: Zone {me.strategistCharZone + 1} (2 Moves)
-                    </span>
-                  )}
-                  {me.items.some((it) => it && getCard(it.cardId).name === "Akatsuki-Versammlung") && (
-                    <span className="rounded bg-rose-950/70 border border-rose-500/60 px-2 py-0.5 text-rose-200 font-bold">
-                      ☁️ Akatsuki:{" "}
-                      {
-                        ["Kisame", "Amaterasu", "Hidan", "Kopfgeld", "Menschenmarionette", "Kunst der Explosion"].filter(
-                          (n) => me.playedCardNamesAllGame.includes(n)
-                        ).length
-                      }
-                      /6
-                    </span>
-                  )}
-                  {mustDiscardEnd && (
-                    <span className="font-bold text-rose-300 animate-pulse">
-                      ⚠️ Wirf {(me.handM?.length ?? 0) - 5} M-Karte(n) aus deiner Hand ab (Klick)!
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {/* Opponent / reaction window Pass button */}
-                  {hasPriority && view.chain.length === 0 && !isMyTurn && (
-                    <button
-                      onClick={() => onAction({ type: "PASS_PRIORITY" })}
-                      className="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 shadow-lg animate-pulse cursor-pointer"
-                    >
-                      {view.phase === "DRAW"
-                        ? "✓ Weiter → Main-Phase"
-                        : view.phase === "END"
-                          ? "✓ Weiter → Nächster Zug"
-                          : "✓ Nicht reagieren / Weiter"}
-                    </button>
-                  )}
-                  {/* Active player phase transitions */}
-                  {isMyTurn && hasPriority && view.chain.length === 0 && view.phase === "MAIN" && (
-                    <>
-                      <button
-                        onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "BATTLE" })}
-                        className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-500 cursor-pointer"
-                      >
-                        <Swords className="h-3.5 w-3.5" /> Battle-Phase
-                      </button>
-                      <button
-                        onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "END" })}
-                        className="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
-                      >
-                        End-Phase →
-                      </button>
-                    </>
-                  )}
-                  {isMyTurn && hasPriority && view.chain.length === 0 && view.phase === "BATTLE" && (
-                    <button
-                      onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "END" })}
-                      className="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
-                    >
-                      Battle beenden → End-Phase
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
+          {/* Subtle Playmat Center Divider (controls live cleanly in the right Command Dock) */}
+          <div className="flex items-center gap-3 px-2">
+            <div className="h-px flex-1 bg-gradient-to-r from-transparent via-slate-700/80 to-slate-700/80" />
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
+              Zug {view.turnNumber} • {view.phase}
+            </span>
+            <div className="h-px flex-1 bg-gradient-to-l from-transparent via-slate-700/80 to-slate-700/80" />
           </div>
 
           {/* MY SIDE OF THE BOARD (Exact Ruleset Layout: Char 1-4 | A-Deck, Item 1-3 | Friedhof | M-Deck) */}
@@ -1750,14 +1456,24 @@ export function DuelArena({
               })}
               <button
                 onClick={() => {
+                  if (needsMyDraw) {
+                    onAction({ type: "DRAW_PHASE_CARDS" });
+                    return;
+                  }
                   setDeckSearchTab("A");
                   setSidebarTab("zones");
                 }}
-                className="rounded-xl border border-sky-500/40 bg-sky-950/30 p-2 text-center text-[10px] hover:bg-sky-950/50 cursor-pointer"
+                className={`rounded-xl border p-2 text-center text-[10px] transition cursor-pointer ${
+                  needsMyDraw
+                    ? "border-emerald-400 bg-emerald-950/60 ring-2 ring-emerald-400 shadow-lg shadow-emerald-500/30 animate-pulse"
+                    : "border-sky-500/40 bg-sky-950/30 hover:bg-sky-950/50"
+                }`}
               >
                 <div className="font-bold text-sky-300">A-Deck</div>
                 <div className="text-base font-black text-white">{me.equipDeckCount}</div>
-                <div className="text-[9px] text-sky-400">Durchsuchen</div>
+                <div className={`text-[9px] font-bold ${needsMyDraw ? "text-emerald-300" : "text-sky-400"}`}>
+                  {needsMyDraw ? "👆 Ziehen!" : "Durchsuchen"}
+                </div>
               </button>
             </div>
 
@@ -1818,14 +1534,28 @@ export function DuelArena({
               </button>
               <button
                 onClick={() => {
+                  if (needsMyDraw) {
+                    onAction({ type: "DRAW_PHASE_CARDS" });
+                    return;
+                  }
                   setDeckSearchTab("M");
                   setSidebarTab("zones");
                 }}
-                className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-2 text-center text-[10px] hover:bg-amber-950/50 cursor-pointer"
+                className={`rounded-xl border p-2 text-center text-[10px] transition cursor-pointer ${
+                  needsMyDraw && view.turnNumber > 1
+                    ? "border-emerald-400 bg-emerald-950/60 ring-2 ring-emerald-400 shadow-lg shadow-emerald-500/30 animate-pulse"
+                    : "border-amber-500/40 bg-amber-950/30 hover:bg-amber-950/50"
+                }`}
               >
                 <div className="font-bold text-amber-300">M-Deck</div>
                 <div className="text-base font-black text-white">{me.mainDeckCount}</div>
-                <div className="text-[9px] text-amber-400">Durchsuchen</div>
+                <div
+                  className={`text-[9px] font-bold ${
+                    needsMyDraw && view.turnNumber > 1 ? "text-emerald-300" : "text-amber-400"
+                  }`}
+                >
+                  {needsMyDraw && view.turnNumber > 1 ? "👆 Ziehen!" : "Durchsuchen"}
+                </div>
               </button>
             </div>
 
@@ -1911,8 +1641,377 @@ export function DuelArena({
           </div>
         </div>
 
-        {/* RIGHT SIDEBAR: Inspector + Actions + Battle Log + Deck/Graveyard */}
-        <aside className="xl:col-span-4 2xl:col-span-3 border-t xl:border-t-0 xl:border-l border-slate-800 bg-slate-900/75 flex flex-col max-h-[calc(100vh-52px)]">
+        {/* RIGHT SIDEBAR: Command Dock + Inspector + Battle Log + Deck/Graveyard */}
+        <aside className="xl:col-span-4 2xl:col-span-3 border-t xl:border-t-0 xl:border-l border-slate-800 bg-slate-900/80 flex flex-col max-h-[calc(100vh-52px)]">
+          {/* DEDICATED COMMAND & GUIDANCE DOCK (replaces cluttered middle bar) */}
+          <div className="border-b border-slate-800 bg-slate-950/90 p-3 space-y-2.5">
+            {/* Step-by-Step Guidance Box */}
+            {pending?.kind === "SUMMON" && summonCardDef ? (
+              <div className="rounded-xl border border-indigo-500/60 bg-indigo-950/40 p-2.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-indigo-200">
+                    ✨ {summonCardDef.name} beschwören ({summonCardDef.hp} HP)
+                  </span>
+                  <button
+                    onClick={() => setPending(null)}
+                    className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700 cursor-pointer"
+                  >
+                    Abbrechen
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    disabled={
+                      me.freeSummonUsed ||
+                      (![summonCardDef.attribute, ...summonCardDef.secondaryAttributes].some((a) =>
+                        me.chosenAttributes.includes(a)
+                      ) &&
+                        !(
+                          (summonCardDef.name === "Kisame" || summonCardDef.name === "Hidan") &&
+                          me.items.some((it) => it && getCard(it.cardId).name === "Akatsuki-Versammlung")
+                        ))
+                    }
+                    onClick={() => setPending({ ...pending, useFreeSummon: true })}
+                    className={`rounded-lg px-2 py-1.5 text-[11px] font-bold border cursor-pointer disabled:opacity-35 ${
+                      pending.useFreeSummon
+                        ? "bg-emerald-600 border-emerald-400 text-white"
+                        : "bg-slate-900 border-slate-700 text-slate-300"
+                    }`}
+                  >
+                    ✨ Gratisbeschwörung
+                  </button>
+                  <button
+                    onClick={() => setPending({ ...pending, useFreeSummon: false })}
+                    className={`rounded-lg px-2 py-1.5 text-[11px] font-bold border cursor-pointer ${
+                      !pending.useFreeSummon
+                        ? "bg-amber-600 border-amber-400 text-white"
+                        : "bg-slate-900 border-slate-700 text-slate-300"
+                    }`}
+                  >
+                    ⚡ HP ({me.hpAllowanceRemaining} frei)
+                  </button>
+                </div>
+                {!pending.useFreeSummon && me.characters.some(Boolean) && (
+                  <div className="flex flex-wrap gap-1 text-[11px]">
+                    {me.characters.map((ch, z) => {
+                      if (!ch) return null;
+                      const paid = pending.hpPayments[z] ?? 0;
+                      return (
+                        <span key={z} className="inline-flex items-center gap-1 rounded bg-slate-900 px-2 py-0.5 border border-slate-700">
+                          {getCard(ch.cardId).name} ({ch.currentHp}):
+                          <button
+                            onClick={() =>
+                              setPending({
+                                ...pending,
+                                hpPayments: { ...pending.hpPayments, [z]: Math.max(0, paid - 10) },
+                              })
+                            }
+                            className="px-1 text-rose-300 font-bold cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <strong className="text-amber-300">{paid}</strong>
+                          <button
+                            onClick={() =>
+                              setPending({
+                                ...pending,
+                                hpPayments: { ...pending.hpPayments, [z]: Math.min(ch.currentHp, paid + 10) },
+                              })
+                            }
+                            className="px-1 text-emerald-300 font-bold cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className={`text-[11px] font-bold ${summonPaymentValid ? "text-emerald-300" : "text-rose-300"}`}>
+                  {summonPaymentValid
+                    ? "👉 Klicke jetzt auf eine freie eigene Charakterzone (1–4)!"
+                    : `Noch ${Math.max(0, neededFromAllowance - me.hpAllowanceRemaining)} HP von eigenen Charakteren nötig.`}
+                </div>
+              </div>
+            ) : pending?.kind === "PLAY_ITEM" ? (
+              <div className="rounded-xl border border-sky-500/60 bg-sky-950/40 p-2.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-sky-200">⚡ {getCard(pending.cardId).name}</span>
+                  <button
+                    onClick={() => setPending(null)}
+                    className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 cursor-pointer"
+                  >
+                    Abbrechen
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  {pending.needsTarget === "equip"
+                    ? "👉 Klicke auf einen deiner Charaktere, um ihn auszurüsten."
+                    : "👉 Klicke auf eine freie Item-Zone, ein Ziel auf dem Feld – oder aktiviere direkt:"}
+                </p>
+                {pending.needsTarget !== "equip" && (
+                  <button
+                    onClick={() => {
+                      onAction({
+                        type: "PLAY_ITEM",
+                        instanceId: pending.instanceId,
+                        fromHand: pending.fromHand,
+                      });
+                      setPending(null);
+                    }}
+                    className="w-full rounded-lg bg-sky-600 py-2 text-xs font-bold text-white hover:bg-sky-500 cursor-pointer"
+                  >
+                    ⚡ Direkt aktivieren
+                  </button>
+                )}
+              </div>
+            ) : pending?.kind === "USE_MOVE" ? (
+              <div className="rounded-xl border border-rose-500/60 bg-rose-950/40 p-2.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-rose-200">⚔️ Move-Ziel auswählen</span>
+                  <button
+                    onClick={() => setPending(null)}
+                    className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 cursor-pointer"
+                  >
+                    Abbrechen
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-300">👉 Klicke auf den Ziel-Charakter auf dem Feld.</p>
+                {canCharacterAttackDirect({
+                  ...opp,
+                  deckList: null,
+                  mainDeck: [],
+                  equipDeck: [],
+                  handM: [],
+                  handA: [],
+                  kuromeKilledLastRound: [],
+                  kuromeKilledThisRound: [],
+                  roterFadenMillUsedTurn: -1,
+                  interactedAnyThisTurn: false,
+                }) && (
+                  <button
+                    onClick={() => {
+                      onAction({
+                        type: "USE_MOVE",
+                        charZone: pending.charZone,
+                        moveIndex: pending.moveIndex,
+                        targetSeat: oppSeat,
+                        targetZone: "DIRECT",
+                      });
+                      setPending(null);
+                    }}
+                    className="w-full rounded-lg bg-rose-600 py-2 text-xs font-bold text-white hover:bg-rose-500 animate-pulse cursor-pointer"
+                  >
+                    💥 Direkter Angriff auf {opp.name} (−1 LP)
+                  </button>
+                )}
+              </div>
+            ) : pending?.kind === "SWAP_CHAR" ? (
+              <div className="rounded-xl border border-amber-500/60 bg-amber-950/40 p-2.5 flex items-center justify-between text-xs">
+                <span className="font-bold text-amber-200">🔄 Ziel-Zone auf derselben Seite klicken</span>
+                <button
+                  onClick={() => setPending(null)}
+                  className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 cursor-pointer"
+                >
+                  Abbrechen
+                </button>
+              </div>
+            ) : (
+              <div
+                className={`rounded-xl border p-2.5 space-y-2 ${
+                  needsMyDraw
+                    ? "border-emerald-500/70 bg-emerald-950/35"
+                    : view.chain.length > 0
+                      ? "border-violet-500/70 bg-violet-950/35"
+                      : hasPriority
+                        ? "border-indigo-500/50 bg-indigo-950/30"
+                        : "border-slate-800 bg-slate-900/60"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold text-white">
+                    {needsMyDraw
+                      ? `🃏 Draw-Phase (Zug ${view.turnNumber})`
+                      : view.chain.length > 0
+                        ? "⛓️ Reaktionskette (LIFO)"
+                        : mustDiscardEnd
+                          ? "🗑️ Handlimit (max. 5 M)"
+                          : !hasPriority
+                            ? `⏳ ${opp.name} ist dran`
+                            : !isMyTurn
+                              ? `⚡ Reaktionsfenster (${me.name})`
+                              : view.phase === "MAIN"
+                                ? `✨ Main-Phase (${me.name})`
+                                : view.phase === "BATTLE"
+                                  ? `⚔️ Battle-Phase (${me.name})`
+                                  : `Phase: ${view.phase}`}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAutoPass((v) => !v)}
+                    title="Leere Reaktionsfenster automatisch überspringen"
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold border cursor-pointer ${
+                      autoPass
+                        ? "bg-emerald-600/30 border-emerald-400 text-emerald-200"
+                        : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    ⚡ Auto-Pass: {autoPass ? "AN" : "AUS"}
+                  </button>
+                </div>
+
+                {/* Clear 1-sentence instruction */}
+                <p className="text-[11px] text-slate-300 leading-snug">
+                  {needsMyDraw
+                    ? view.turnNumber === 1
+                      ? "1. Zug: Klicke auf dein leuchtendes A-Deck oder den Button unten, um 1 A-Karte zu ziehen."
+                      : "Klicke auf dein leuchtendes M-/A-Deck oder den Button unten, um je 1 Karte zu ziehen."
+                    : view.chain.length > 0
+                      ? hasPriority
+                        ? "Spiele ein Quick-Item / eine aktive Fähigkeit zum Anketten oder klicke auf „Nicht reagieren“."
+                        : `Warte auf Reaktion von ${opp.name}...`
+                      : mustDiscardEnd
+                        ? `Wirf ${(me.handM?.length ?? 0) - 5} M-Karte(n) per Klick aus deiner Hand ab.`
+                        : !hasPriority
+                          ? `Warte auf die Aktion von ${opp.name}...`
+                          : !isMyTurn
+                            ? "Du darfst ein Quick-Item oder eine aktive Fähigkeit nutzen – oder direkt weiterklicken."
+                            : view.phase === "MAIN"
+                              ? "Ziehe Charaktere auf Zone 1–4 oder Items auf Item 1–3 (oder klicke sie an)."
+                              : view.phase === "BATTLE"
+                                ? "Klicke einen deiner Charaktere auf dem Feld an und wähle unten seinen Move."
+                                : ""}
+                </p>
+
+                {/* Active Chain links (compact inside dock) */}
+                {view.chain.length > 0 && (
+                  <div className="space-y-1">
+                    {view.chain.map((link, idx) => (
+                      <div
+                        key={link.id}
+                        className={`rounded-lg px-2 py-1 text-[11px] font-semibold border ${
+                          link.negated || link.destroyed
+                            ? "bg-rose-950/70 border-rose-500/50 text-rose-300 line-through"
+                            : "bg-slate-900/90 border-violet-400/50 text-white"
+                        }`}
+                      >
+                        #{idx + 1} {link.label}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Compact Turn Resource Badges */}
+                {view.phase === "MAIN" && isMyTurn && (
+                  <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                    <span className="rounded bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 text-emerald-200">
+                      Gratis: {me.freeSummonUsed ? "Verbraucht" : "Bereit"}
+                    </span>
+                    <span className="rounded bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-amber-200">
+                      Freibetrag: {me.hpAllowanceRemaining} HP
+                    </span>
+                    {me.cannotSummonThisTurn && (
+                      <span className="rounded bg-rose-500/20 border border-rose-500/50 px-2 py-0.5 text-rose-200">
+                        🚫 Kein Beschwören
+                      </span>
+                    )}
+                    {(me.cannotAttackThisTurn || me.cannotUseMovesThisTurn) && (
+                      <span className="rounded bg-rose-500/20 border border-rose-500/50 px-2 py-0.5 text-rose-200">
+                        🚫 {me.cannotUseMovesThisTurn ? "Keine Moves" : "Keine Angriffe"}
+                      </span>
+                    )}
+                    {me.strategistCharZone !== null && (
+                      <span className="rounded bg-indigo-500/20 border border-indigo-400/50 px-2 py-0.5 text-indigo-200">
+                        🎯 Stratege Z{me.strategistCharZone + 1}
+                      </span>
+                    )}
+                    {me.items.some((it) => it && getCard(it.cardId).name === "Akatsuki-Versammlung") && (
+                      <span className="rounded bg-rose-950/70 border border-rose-500/60 px-2 py-0.5 text-rose-200">
+                        ☁️ Akatsuki:{" "}
+                        {
+                          ["Kisame", "Amaterasu", "Hidan", "Kopfgeld", "Menschenmarionette", "Kunst der Explosion"].filter(
+                            (n) => me.playedCardNamesAllGame.includes(n)
+                          ).length
+                        }
+                        /6
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Primary Phase / Action Buttons (always cleanly here in the Side Dock!) */}
+                <div className="flex flex-col gap-1.5 pt-0.5">
+                  {needsMyDraw && (
+                    <button
+                      onClick={() => onAction({ type: "DRAW_PHASE_CARDS" })}
+                      className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-500 shadow-lg shadow-emerald-600/25 cursor-pointer"
+                    >
+                      🃏 {view.turnNumber === 1 ? "1 A-Karte ziehen (1. Zug)" : "Karten ziehen (1 M + 1 A)"}
+                    </button>
+                  )}
+
+                  {hasPriority && view.chain.length > 0 && (
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => onAction({ type: "PASS_PRIORITY" })}
+                        className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-extrabold text-white hover:bg-emerald-500 cursor-pointer"
+                      >
+                        ✓ Nicht reagieren (Auflösen)
+                      </button>
+                      {showSandboxBar && (
+                        <button
+                          onClick={() => onAction({ type: "SANDBOX_NEGATE_CHAIN_TOP" })}
+                          className="rounded-xl bg-rose-700 px-2.5 py-2 text-xs font-bold text-white cursor-pointer"
+                        >
+                          Negieren
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {hasPriority && view.chain.length === 0 && !isMyTurn && (
+                    <button
+                      onClick={() => onAction({ type: "PASS_PRIORITY" })}
+                      className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-extrabold text-white hover:bg-emerald-500 shadow cursor-pointer"
+                    >
+                      {view.phase === "DRAW"
+                        ? "✓ Weiter → Main-Phase"
+                        : view.phase === "END"
+                          ? "✓ Weiter → Nächster Zug"
+                          : "✓ Nicht reagieren / Weiter"}
+                    </button>
+                  )}
+
+                  {isMyTurn && hasPriority && view.chain.length === 0 && view.phase === "MAIN" && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "BATTLE" })}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 py-2 text-xs font-extrabold text-white hover:bg-rose-500 cursor-pointer"
+                      >
+                        <Swords className="h-3.5 w-3.5" /> Battle-Phase
+                      </button>
+                      <button
+                        onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "END" })}
+                        className="rounded-xl bg-indigo-600 py-2 text-xs font-extrabold text-white hover:bg-indigo-500 cursor-pointer"
+                      >
+                        Zug beenden →
+                      </button>
+                    </div>
+                  )}
+
+                  {isMyTurn && hasPriority && view.chain.length === 0 && view.phase === "BATTLE" && (
+                    <button
+                      onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "END" })}
+                      className="w-full rounded-xl bg-indigo-600 py-2 text-xs font-extrabold text-white hover:bg-indigo-500 cursor-pointer"
+                    >
+                      Battle beenden → End-Phase
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-3 border-b border-slate-800 text-xs font-bold">
             <button
               onClick={() => setSidebarTab("inspect")}
@@ -1951,8 +2050,8 @@ export function DuelArena({
                   </div>
                 )}
 
-                {/* Board Character Actions (Moves, Active Ability, Hybrid Sandbox Controls) */}
-                {selectedBoardChar && selectedCharObj && (
+                {/* Board Character Actions (Moves, Active Ability, optional Hybrid Sandbox Controls) */}
+                {selectedBoardChar && selectedCharObj && (selectedBoardChar.seat === mySeat || showSandboxBar) && (
                   <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3 space-y-3 text-xs">
                     {/* Battle Moves (only for own character in Battle Phase) */}
                     {selectedBoardChar.seat === mySeat && (
@@ -2006,7 +2105,8 @@ export function DuelArena({
                       </div>
                     )}
 
-                    {/* Hybrid Sandbox Controls for Selected Board Character */}
+                    {/* Hybrid Sandbox Controls for Selected Board Character (only when Hybrid-Tools enabled) */}
+                    {showSandboxBar && (
                     <div className="border-t border-slate-800 pt-2.5 space-y-2">
                       <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
                         🛠️ Hybrid-Steuerung (Spezialeffekte)
@@ -2255,6 +2355,7 @@ export function DuelArena({
                         </button>
                       </div>
                     </div>
+                    )}
                   </div>
                 )}
               </>

@@ -173,6 +173,7 @@ export function createInitialGameState(
     starterChooserSeat: 0,
     attributePickerSeat: 0,
     prioritySeat: null,
+    drawStepCompleted: true,
     consecutivePasses: 0,
     pendingPhaseAdvance: null,
     chain: [],
@@ -1089,6 +1090,7 @@ export function startMatch(state: GameState, rng: RngFn = defaultRng): { ok: boo
   state.winReason = null;
   state.chain = [];
   state.prioritySeat = null;
+  state.drawStepCompleted = true;
   state.consecutivePasses = 0;
   state.pendingPhaseAdvance = null;
   state.recentMoves = [];
@@ -1224,6 +1226,7 @@ function processTurnExpirations(state: GameState, rng: RngFn) {
 function enterDrawPhase(state: GameState, rng: RngFn) {
   state.turnNumber += 1;
   state.phase = "DRAW";
+  state.drawStepCompleted = false;
   state.chain = [];
   state.consecutivePasses = 0;
   state.pendingPhaseAdvance = "MAIN";
@@ -1253,55 +1256,17 @@ function enterDrawPhase(state: GameState, rng: RngFn) {
     if (it) it.interactedThisTurn = false;
   }
 
-  if (state.turnNumber === 1) {
-    drawFromDeck(state, state.activeSeat, "A", false, true);
-    addLog(
-      state,
-      state.activeSeat,
-      `Zug ${state.turnNumber} (${active.name}) – Draw-Phase: Im ersten Zug nur 1 A-Deck-Karte gezogen.`,
-      "system"
-    );
-  } else {
-    drawFromDeck(state, state.activeSeat, "M", false, true);
-    drawFromDeck(state, state.activeSeat, "A", false, true);
-    addLog(
-      state,
-      state.activeSeat,
-      `Zug ${state.turnNumber} (${active.name}) – Draw-Phase: Karten gezogen.`,
-      "system"
-    );
-  }
+  addLog(
+    state,
+    state.activeSeat,
+    `Zug ${state.turnNumber} (${active.name}) – Draw-Phase: ${
+      state.turnNumber === 1 ? "Ziehe 1 A-Deck-Karte (1. Zug)." : "Ziehe je 1 M- und A-Deck-Karte."
+    }`,
+    "system"
+  );
 
-  // Momobami (Kakegurui): automatic double dice roll in every Draw-Phase!
-  for (const s of [0, 1] as PlayerSeat[]) {
-    for (const c of state.players[s].characters) {
-      if (c && getCard(c.cardId).name === "Momobami" && !isAbilityPassiveDisabled(state, c)) {
-        const d1 = Math.floor(rng() * 6) + 1;
-        const d2 = Math.floor(rng() * 6) + 1;
-        const targetS: PlayerSeat = d1 % 2 === 0 ? s : otherSeat(s);
-        if (d2 % 2 === 0) {
-          state.players[targetS].lp = Math.min(20, state.players[targetS].lp + 1);
-          addLog(
-            state,
-            s,
-            `🎲 Momobami würfelt (${d1}, ${d2}): ${state.players[targetS].name} heilt +1 LP (${state.players[targetS].lp} LP)!`,
-            "action"
-          );
-        } else {
-          addLog(
-            state,
-            s,
-            `🎲 Momobami würfelt (${d1}, ${d2}): ${state.players[targetS].name} verliert 1 LP!`,
-            "combat"
-          );
-          reduceLp(state, targetS, 1, "Momobami Würfel");
-          if (state.winner !== null) return;
-        }
-      }
-    }
-  }
-
-  state.prioritySeat = otherSeat(state.activeSeat);
+  // Active player manually clicks deck / Draw button to draw cards
+  state.prioritySeat = state.activeSeat;
 }
 
 function enterMainPhase(state: GameState) {
@@ -3170,8 +3135,61 @@ function applyActionCore(
       return { ok: true };
     }
 
+    case "DRAW_PHASE_CARDS": {
+      if (state.phase !== "DRAW") return { ok: false, error: "Nur in der Draw-Phase möglich." };
+      if (seat !== state.activeSeat) return { ok: false, error: "Nur der Zugspieler darf seine Karten ziehen." };
+      if (state.drawStepCompleted) return { ok: false, error: "Du hast in dieser Draw-Phase bereits gezogen." };
+
+      if (state.turnNumber === 1) {
+        drawFromDeck(state, seat, "A", false, true);
+        addLog(state, seat, `🃏 ${player.name} zieht 1 A-Deck-Karte (1. Zug).`, "action");
+      } else {
+        drawFromDeck(state, seat, "M", false, true);
+        drawFromDeck(state, seat, "A", false, true);
+        addLog(state, seat, `🃏 ${player.name} zieht 1 M-Deck- und 1 A-Deck-Karte.`, "action");
+      }
+
+      state.drawStepCompleted = true;
+
+      // Momobami (Kakegurui): automatic double dice roll in every Draw-Phase!
+      for (const s of [0, 1] as PlayerSeat[]) {
+        for (const c of state.players[s].characters) {
+          if (c && getCard(c.cardId).name === "Momobami" && !isAbilityPassiveDisabled(state, c)) {
+            const d1 = Math.floor(rng() * 6) + 1;
+            const d2 = Math.floor(rng() * 6) + 1;
+            const targetS: PlayerSeat = d1 % 2 === 0 ? s : otherSeat(s);
+            if (d2 % 2 === 0) {
+              state.players[targetS].lp = Math.min(20, state.players[targetS].lp + 1);
+              addLog(
+                state,
+                s,
+                `🎲 Momobami würfelt (${d1}, ${d2}): ${state.players[targetS].name} heilt +1 LP (${state.players[targetS].lp} LP)!`,
+                "action"
+              );
+            } else {
+              addLog(
+                state,
+                s,
+                `🎲 Momobami würfelt (${d1}, ${d2}): ${state.players[targetS].name} verliert 1 LP!`,
+                "combat"
+              );
+              reduceLp(state, targetS, 1, "Momobami Würfel");
+              if (state.winner !== null) return { ok: true };
+            }
+          }
+        }
+      }
+
+      state.prioritySeat = oppSeat;
+      state.consecutivePasses = 0;
+      return { ok: true };
+    }
+
     case "PASS_PRIORITY": {
       if (state.prioritySeat !== seat) return { ok: false, error: "Du hast aktuell keine Priority." };
+      if (state.phase === "DRAW" && !(state.drawStepCompleted ?? true)) {
+        return { ok: false, error: "Ziehe zuerst deine Karte(n) in der Draw-Phase!" };
+      }
 
       if (state.chain.length > 0) {
         state.consecutivePasses += 1;
@@ -3407,6 +3425,9 @@ function applyActionCore(
       if (!itemDef) return { ok: false, error: "Karte ist kein Item." };
 
       const isQuick = isItemQuickNow(player, inst.cardId);
+      if (state.phase === "DRAW" && !(state.drawStepCompleted ?? true)) {
+        return { ok: false, error: "Ziehe zuerst deine Karte(n) in der Draw-Phase!" };
+      }
       if (state.prioritySeat !== seat) {
         return { ok: false, error: "Du hast aktuell keine Priority zum Ausspielen." };
       }
@@ -3593,6 +3614,9 @@ function applyActionCore(
     }
 
     case "ACTIVATE_ABILITY": {
+      if (state.phase === "DRAW" && !(state.drawStepCompleted ?? true)) {
+        return { ok: false, error: "Ziehe zuerst deine Karte(n) in der Draw-Phase!" };
+      }
       if (state.prioritySeat !== seat) return { ok: false, error: "Du hast aktuell keine Priority." };
       const char = player.characters[action.charZone];
       if (!char) return { ok: false, error: "Kein Charakter in dieser Zone." };
@@ -5208,6 +5232,7 @@ export function getClientView(state: GameState, viewerSeat: PlayerSeat): ClientG
     starterChooserSeat: state.starterChooserSeat,
     attributePickerSeat: state.attributePickerSeat,
     prioritySeat: state.prioritySeat,
+    drawStepCompleted: state.drawStepCompleted ?? true,
     consecutivePasses: state.consecutivePasses,
     pendingPhaseAdvance: state.pendingPhaseAdvance,
     chain: state.chain,

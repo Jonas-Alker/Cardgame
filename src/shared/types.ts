@@ -403,6 +403,7 @@ export interface GameState {
   starterChooserSeat: PlayerSeat;
   attributePickerSeat: PlayerSeat;
   prioritySeat: PlayerSeat | null;
+  drawStepCompleted: boolean;
   consecutivePasses: number;
   pendingPhaseAdvance: GamePhase | null;
   chain: ChainLink[];
@@ -466,6 +467,7 @@ export interface ClientGameView {
   starterChooserSeat: PlayerSeat;
   attributePickerSeat: PlayerSeat;
   prioritySeat: PlayerSeat | null;
+  drawStepCompleted: boolean;
   consecutivePasses: number;
   pendingPhaseAdvance: GamePhase | null;
   chain: ChainLink[];
@@ -487,6 +489,7 @@ export type GameAction =
   | { type: "MULLIGAN"; keep: boolean }
   | { type: "CHOOSE_STARTER"; firstSeat: PlayerSeat }
   | { type: "PICK_ATTRIBUTES"; attributes: [Attribute, Attribute] }
+  | { type: "DRAW_PHASE_CARDS" }
   | { type: "ADVANCE_PHASE"; targetPhase: "MAIN" | "BATTLE" | "END" }
   | { type: "PASS_PRIORITY" }
   | {

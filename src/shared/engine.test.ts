@@ -78,7 +78,11 @@ function advanceToTurn1Main(state: GameState) {
   expect(applyAction(state, 0, { type: "PICK_ATTRIBUTES", attributes: ["Feuer", "Wasser"] }).ok).toBe(true);
   expect(applyAction(state, 1, { type: "PICK_ATTRIBUTES", attributes: ["Kampf", "Dunkel"] }).ok).toBe(true);
   expect(state.phase).toBe("DRAW");
-  // Turn 1: only 1 A-deck card drawn (started with 4M + 1A -> now 4M + 2A)
+  expect(state.drawStepCompleted).toBe(false);
+  expect(state.prioritySeat).toBe(0);
+  // Active player manually draws Turn 1 card (1 A-deck card: 4M + 1A -> 4M + 2A)
+  expect(applyAction(state, 0, { type: "DRAW_PHASE_CARDS" }).ok).toBe(true);
+  expect(state.drawStepCompleted).toBe(true);
   expect(state.players[0].handM.length).toBe(4);
   expect(state.players[0].handA.length).toBe(2);
   // Opponent passes draw reaction window -> Main Phase
@@ -208,7 +212,8 @@ describe("Core Ruleset & Hybrid Engine", () => {
     expect(state.turnNumber).toBe(2);
     expect(state.activeSeat).toBe(1);
 
-    // Player 0 passes draw window -> Player 1 Main
+    // Player 1 manually draws for Turn 2, then Player 0 passes draw window -> Player 1 Main
+    expect(applyAction(state, 1, { type: "DRAW_PHASE_CARDS" }).ok).toBe(true);
     expect(applyAction(state, 0, { type: "PASS_PRIORITY" }).ok).toBe(true);
     const luffyId = CARD_BY_NAME.get("luffy")!.id;
     state.players[1].handM.push({ instanceId: "test-luffy", cardId: luffyId, owner: 1 });
@@ -841,6 +846,7 @@ describe("Paket C: Boss Cards, Dynamic Moves & Triggers", () => {
     // Now end turn -> Player 1 attacks Hidan for 40 dmg: Hidan mirrors 40 dmg onto cursed Natsu (60 -> 20 HP)!
     applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" });
     applyAction(state, 1, { type: "PASS_PRIORITY" }); // Turn 3 (Player 1)
+    applyAction(state, 1, { type: "DRAW_PHASE_CARDS" });
     applyAction(state, 0, { type: "PASS_PRIORITY" }); // Main
     applyAction(state, 1, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
     applyAction(state, 0, { type: "PASS_PRIORITY" });
@@ -915,14 +921,15 @@ describe("Paket C: Boss Cards, Dynamic Moves & Triggers", () => {
     advanceToTurn1Main(state);
     state.players[0].characters[0] = makeBoardChar(state, 0, "Momobami", "momo-1");
 
-    // End Turn 1 -> Turn 2 Draw-Phase runs Momobami dice with fixedRng(0.2):
+    // End Turn 1 -> Turn 2 Draw-Phase runs Momobami dice on draw with fixedRng(0.2):
     // Math.floor(0.2 * 6) + 1 = 2 (even => owner seat 0), d2 = 2 (even => +1 LP)!
     applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" }, fixedRng(0.2));
     applyAction(state, 1, { type: "PASS_PRIORITY" }, fixedRng(0.2));
+    applyAction(state, 1, { type: "DRAW_PHASE_CARDS" }, fixedRng(0.2));
     expect(state.players[0].lp).toBe(7);
   });
 
-  it("skips empty Draw-Phase reaction window in hotseat mode so starter goes straight to Main Phase", () => {
+  it("lets starter draw manually in hotseat mode and then skips empty Draw reaction window straight to Main Phase", () => {
     const state = createInitialGameState("HOT01", "hotseat", 1);
     applyAction(state, 0, { type: "SET_DECK", deck: STARTER_DECKS[0], playerName: "Alice" });
     applyAction(state, 1, { type: "SET_DECK", deck: STARTER_DECKS[1], playerName: "Bob" });
@@ -934,8 +941,14 @@ describe("Paket C: Boss Cards, Dynamic Moves & Triggers", () => {
     applyAction(state, 0, { type: "PICK_ATTRIBUTES", attributes: ["Feuer", "Wasser"] });
     applyAction(state, 1, { type: "PICK_ATTRIBUTES", attributes: ["Kampf", "Dunkel"] });
 
-    // Lands straight in Turn 1 MAIN Phase on seat 0 (no flip to opponent's hand!)
+    // Starter (seat 0) is prompted to manually draw first (no flip to opponent!)
     expect(state.turnNumber).toBe(1);
+    expect(state.phase).toBe("DRAW");
+    expect(state.drawStepCompleted).toBe(false);
+    expect(state.prioritySeat).toBe(0);
+
+    // Clicking deck draws Turn 1 card and auto-skips empty opponent Draw reaction window -> straight to MAIN!
+    expect(applyAction(state, 0, { type: "DRAW_PHASE_CARDS" }).ok).toBe(true);
     expect(state.phase).toBe("MAIN");
     expect(state.activeSeat).toBe(0);
     expect(state.prioritySeat).toBe(0);
