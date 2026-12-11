@@ -29,6 +29,8 @@ jobs:
         run: npm test
 
       - name: Build client & Windows Portable .exe + Setup Installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm run dist:win:all
 
       - name: Upload Build Artifacts

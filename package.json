@@ -1,6 +1,6 @@
 {
   "name": "anime-tcg-arena",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Anime TCG Arena – Online Multiplayer Trading Card Game",
   "private": true,
   "type": "module",
@@ -15,8 +15,8 @@
     "deploy:dry": "npm run build && wrangler deploy --dry-run",
     "deploy": "npm run build && wrangler deploy",
     "desktop:start": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win portable",
-    "dist:win:all": "npm run build && electron-builder --win portable nsis"
+    "dist:win": "npm run build && electron-builder --win portable --publish never",
+    "dist:win:all": "npm run build && electron-builder --win portable nsis --publish never"
   },
   "build": {
     "appId": "com.jonasalker.animetcgarena",

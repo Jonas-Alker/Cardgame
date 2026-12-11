@@ -1,4 +1,5 @@
 import { CARD_CATALOG } from "../shared/cards";
+import { APP_VERSION, BUILD_ID } from "../shared/version";
 import type { DeckList } from "../shared/types";
 import { GameRoom } from "./game-room";
 import { UserAccount } from "./user-account";
@@ -56,10 +57,29 @@ export default {
     if (url.pathname === "/api/health") {
       return jsonCors({
         ok: true,
+        version: APP_VERSION,
+        buildId: BUILD_ID,
         characters: CARD_CATALOG.characters.length,
         items: CARD_CATALOG.items.length,
         banlist: CARD_CATALOG.banlist.length,
       });
+    }
+
+    if (url.pathname === "/api/version") {
+      return Response.json(
+        {
+          ok: true,
+          version: APP_VERSION,
+          buildId: BUILD_ID,
+        },
+        {
+          status: 200,
+          headers: {
+            ...CORS_HEADERS,
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+          },
+        }
+      );
     }
 
     // ==================== PRIVATE USER ACCOUNT & DECK API ====================

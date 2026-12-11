@@ -1,8 +1,32 @@
-import { Cloud, Layers, Lock, LogIn, LogOut, Play, Server, Sparkles, Swords, UserPlus, Users } from "lucide-react";
-import { useState } from "react";
+import {
+  Cloud,
+  Download,
+  Layers,
+  Lock,
+  LogIn,
+  LogOut,
+  Play,
+  RefreshCw,
+  Server,
+  Sparkles,
+  Swords,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { ALL_CARDS, validateDeck } from "../../shared/cards";
+import { APP_VERSION } from "../../shared/version";
 import type { DeckList } from "../../shared/types";
-import { getDefaultCloudServer, getServerOrigin, isDesktopApp, setServerOrigin } from "../lib/api";
+import {
+  applyAppUpdate,
+  checkForAppUpdate,
+  getDefaultCloudServer,
+  getElectronAPI,
+  getServerOrigin,
+  isDesktopApp,
+  setServerOrigin,
+  type UpdateCheckResult,
+} from "../lib/api";
 
 interface LobbyViewProps {
   authUser: string | null;
@@ -38,8 +62,41 @@ export function LobbyView({
   const [joinCode, setJoinCode] = useState("");
   const [bestOf, setBestOf] = useState<1 | 3>(1);
   const desktop = isDesktopApp();
-  const [serverInput, setServerInput] = useState<string>(() => getServerOrigin());
+  const [serverInput, setServerInput] = useState<string>(() => getServerOrigin() || window.location.origin);
   const [serverSaved, setServerSaved] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateNotice, setUpdateNotice] = useState<string | null>(null);
+
+  async function runUpdateCheck(silent = false) {
+    setUpdateChecking(true);
+    if (!silent) setUpdateNotice(null);
+    try {
+      const res = await checkForAppUpdate();
+      setUpdateInfo(res);
+      if (!silent) {
+        setUpdateNotice(
+          res.hasUpdate
+            ? `Update auf v${res.latestVersion} gefunden!`
+            : `Alles aktuell (v${res.currentVersion})`
+        );
+        setTimeout(() => setUpdateNotice(null), 4000);
+      }
+    } catch {
+      if (!silent) {
+        setUpdateNotice("Update-Prüfung fehlgeschlagen (offline?)");
+        setTimeout(() => setUpdateNotice(null), 4000);
+      }
+    } finally {
+      setUpdateChecking(false);
+    }
+  }
+
+  useEffect(() => {
+    void runUpdateCheck(true);
+    const id = window.setInterval(() => void runUpdateCheck(true), 180_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const activeDeck = decks.find((d) => d.id === activeDeckId) ?? decks[0];
   const validation = validateDeck(activeDeck);
@@ -47,6 +104,22 @@ export function LobbyView({
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-4xl space-y-6">
+        {/* Live Update Banner when a newer Cloudflare deploy is detected */}
+        {updateInfo?.hasUpdate && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/60 bg-emerald-950/60 px-4 py-3 shadow-lg">
+            <div className="text-xs text-emerald-100">
+              <strong className="text-emerald-300">✨ Neue Version verfügbar (v{updateInfo.latestVersion})!</strong>{" "}
+              Ein Klick lädt sofort das neueste Update – ganz ohne neue `.exe`.
+            </div>
+            <button
+              onClick={() => void applyAppUpdate()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" /> Jetzt aktualisieren
+            </button>
+          </div>
+        )}
+
         {/* Account Status Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-2.5">
           {authUser ? (
@@ -261,50 +334,73 @@ export function LobbyView({
           </div>
         </div>
 
-        {/* Desktop .exe Server URL Bar */}
-        {desktop && (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3 flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-bold text-slate-300">
-              <Server className="h-3.5 w-3.5 text-sky-400" /> Server:
+        {/* Desktop .exe Server & Update Footer Bar */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-slate-400">
+              {desktop ? "🖥️ PC-App" : "🌐 Web-App"} <strong className="text-slate-200">v{APP_VERSION}</strong>
             </span>
-            <input
-              type="text"
-              value={serverInput}
-              onChange={(e) => setServerInput(e.target.value)}
-              className="flex-1 min-w-[220px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 font-mono"
-            />
             <button
-              onClick={() => {
-                setServerOrigin(serverInput);
-                setServerSaved(true);
-                setTimeout(() => setServerSaved(false), 1500);
-              }}
-              className="rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1 font-semibold text-white hover:bg-slate-700 cursor-pointer"
+              disabled={updateChecking}
+              onClick={() => void runUpdateCheck(false)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
             >
-              {serverSaved ? "✓ Gespeichert" : "Übernehmen"}
+              <RefreshCw className={`h-3.5 w-3.5 ${updateChecking ? "animate-spin" : ""}`} />
+              {updateChecking ? "Prüfe..." : "Nach Updates suchen"}
             </button>
-            <button
-              onClick={() => {
-                const cloud = getDefaultCloudServer();
-                setServerInput(cloud);
-                setServerOrigin(cloud);
-              }}
-              className="rounded-lg bg-indigo-950 border border-indigo-700 px-2.5 py-1 font-semibold text-indigo-200 hover:bg-indigo-900 cursor-pointer"
-            >
-              Cloudflare Live
-            </button>
-            <button
-              onClick={() => {
-                const local = "http://localhost:5173";
-                setServerInput(local);
-                setServerOrigin(local);
-              }}
-              className="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
-            >
-              Lokal
-            </button>
+            {updateNotice && <span className="text-emerald-300 font-medium">{updateNotice}</span>}
           </div>
-        )}
+
+          {desktop && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 font-semibold text-slate-400">
+                <Server className="h-3.5 w-3.5 text-sky-400" />
+              </span>
+              <input
+                type="text"
+                value={serverInput}
+                onChange={(e) => setServerInput(e.target.value)}
+                className="w-56 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 font-mono"
+              />
+              <button
+                onClick={async () => {
+                  setServerOrigin(serverInput);
+                  setServerSaved(true);
+                  const electron = getElectronAPI();
+                  if (electron?.navigateTo && serverInput.startsWith("http")) {
+                    await electron.navigateTo(serverInput);
+                  }
+                  setTimeout(() => setServerSaved(false), 1500);
+                }}
+                className="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1 font-semibold text-white hover:bg-slate-700 cursor-pointer"
+              >
+                {serverSaved ? "✓" : "Verbinden"}
+              </button>
+              <button
+                onClick={async () => {
+                  const cloud = getDefaultCloudServer();
+                  setServerInput(cloud);
+                  setServerOrigin(cloud);
+                  await getElectronAPI()?.navigateTo?.(cloud);
+                }}
+                className="rounded-lg bg-indigo-950 border border-indigo-700 px-2 py-1 font-semibold text-indigo-200 hover:bg-indigo-900 cursor-pointer"
+              >
+                Live
+              </button>
+              <button
+                onClick={async () => {
+                  const local = "http://localhost:5173";
+                  setServerInput(local);
+                  setServerOrigin(local);
+                  await getElectronAPI()?.navigateTo?.(local);
+                }}
+                className="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
+              >
+                Lokal
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
