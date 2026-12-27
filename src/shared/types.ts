@@ -227,6 +227,8 @@ export interface BoardCharacter {
   bountyMarked: boolean;
   cannotDirectAttack: boolean;
   cannotPayHp: boolean;
+  sasukeAmaterasuUsed: boolean;
+  sasukeMoveBurnUsedRound: number;
   abilityUsed: boolean;
   abilityDisabled: boolean;
   abilityDisabledUntilTurn: number | null;
@@ -250,6 +252,10 @@ export interface BoardItem {
   itemType: ItemType;
   counters: number;
   interactedThisTurn: boolean;
+  equippedToInstanceId?: string | null;
+  stackedCards?: CardInstance[];
+  blockedAttribute?: Attribute | null;
+  forcedAttribute?: Attribute | null;
 }
 
 export type GamePhase =
@@ -381,7 +387,17 @@ export interface PendingChoice {
     | "VERSCHROTTEN_TARGET"
     | "HISOKA_STEAL_EQUIP"
     | "MENSCHENMARIONETTE_PICK"
-    | "SHINIGAMIAUGEN_DEATHNOTE";
+    | "SHINIGAMIAUGEN_DEATHNOTE"
+    | "EQUIP_TARGET"
+    | "ITEM_TARGET"
+    | "GILDENKRIEG_KEEP_ATTR"
+    | "BUNTE_TRUPPE_DISCARD"
+    | "EINSEITIGER_KAMPF_ATTR"
+    | "LEORIO_FAUST_ITEM"
+    | "SASUKE_ENTON_MODE"
+    | "SASUKE_AMATERASU_TARGET"
+    | "SASUKE_MOVE_BURN_SRC"
+    | "SASUKE_MOVE_BURN_DST";
   options: ChoiceOption[];
   allowTextInput?: boolean;
   context?: Record<string, unknown>;
@@ -405,6 +421,7 @@ export interface GameState {
   attributePickerSeat: PlayerSeat;
   prioritySeat: PlayerSeat | null;
   drawStepCompleted: boolean;
+  lastEventLabel: string | null;
   consecutivePasses: number;
   pendingPhaseAdvance: GamePhase | null;
   chain: ChainLink[];
@@ -472,6 +489,7 @@ export interface ClientGameView {
   attributePickerSeat: PlayerSeat;
   prioritySeat: PlayerSeat | null;
   drawStepCompleted: boolean;
+  lastEventLabel: string | null;
   consecutivePasses: number;
   pendingPhaseAdvance: GamePhase | null;
   chain: ChainLink[];

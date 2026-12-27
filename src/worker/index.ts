@@ -82,6 +82,60 @@ export default {
       );
     }
 
+    if (url.pathname === "/api/bug-reports" && request.method === "POST") {
+      try {
+        const body = (await request.json()) as {
+          roomCode?: string;
+          appVersion?: string;
+          reporter?: string;
+          reporterName?: string;
+          description?: string;
+          phase?: string;
+          turnNumber?: number;
+          log?: unknown[];
+          snapshot?: unknown;
+          stateSnapshot?: unknown;
+        };
+        const desc = String(body.description || "").trim();
+        if (desc.length < 3) {
+          return jsonCors({ ok: false, error: "Bitte beschreibe den Fehler kurz (mind. 3 Zeichen)." }, 400);
+        }
+        const stub = env.GAME_ROOM.getByName("__BUG_REPORTS__");
+        const saved = await stub.saveBugReport({
+          roomCode: body.roomCode || "",
+          appVersion: body.appVersion || APP_VERSION,
+          reporter: body.reporter || body.reporterName || "Anonym",
+          description: desc,
+          phase: body.phase || "",
+          turnNumber: Number(body.turnNumber || 0),
+          logJson: JSON.stringify(Array.isArray(body.log) ? body.log.slice(-250) : []),
+          snapshotJson: JSON.stringify(body.snapshot ?? body.stateSnapshot ?? null),
+        });
+        return jsonCors(saved, 201);
+      } catch {
+        return jsonCors({ ok: false, error: "Bug-Report konnte nicht gespeichert werden." }, 400);
+      }
+    }
+
+    if (url.pathname === "/api/bug-reports" && request.method === "GET") {
+      const limit = Number(url.searchParams.get("limit") || 30);
+      const stub = env.GAME_ROOM.getByName("__BUG_REPORTS__");
+      const rawReports = await stub.listBugReports(limit);
+      const reports = rawReports.map((r) => ({
+        id: r.id,
+        createdAt: r.createdAt,
+        roomCode: r.roomCode,
+        appVersion: r.appVersion,
+        reporter: r.reporter,
+        description: r.description,
+        phase: r.phase,
+        turnNumber: r.turnNumber,
+        log: JSON.parse(r.logJson || "[]"),
+        snapshot: JSON.parse(r.snapshotJson || "null"),
+      }));
+      return jsonCors({ ok: true, count: reports.length, reports });
+    }
+
     // ==================== PRIVATE USER ACCOUNT & DECK API ====================
     if (url.pathname === "/api/auth/register" && request.method === "POST") {
       try {

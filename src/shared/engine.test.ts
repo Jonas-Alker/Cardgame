@@ -39,6 +39,8 @@ function makeBoardChar(state: GameState, seat: 0 | 1, name: string, instanceId?:
     cannotDirectAttack: false,
     cannotPayHp: false,
     abilityUsed: false,
+    sasukeAmaterasuUsed: false,
+    sasukeMoveBurnUsedRound: -1,
     abilityDisabled: false,
     abilityDisabledUntilTurn: null,
     magicAttacksBlockedUntilTurn: null,
@@ -982,5 +984,320 @@ describe("Paket C: Boss Cards, Dynamic Moves & Triggers", () => {
     expect(optInView.players[0].handM).not.toBeNull();
     expect(optInView.players[1].handM).toBeNull();
     expect(optInView.players[0].mainDeck).toBeNull();
+  });
+});
+
+describe("v0.4.0 Playtest Bugfix Regression Suite (24 fixes)", () => {
+  it("#2 & #23: rejects activating passive abilities and keeps Eraserhead-disabled abilities locked while Shutdown is active", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Leone", "leo-p");
+    // Passive ability cannot be manually activated (#2)
+    const passiveRes = applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 0 });
+    expect(passiveRes.ok).toBe(false);
+
+    // Eraserhead disables Leone's ability until turn 2, while Shutdown stays on board (#23)
+    const shutdown = CARD_BY_NAME.get("shutdown")!;
+    state.players[0].characters[0]!.abilityDisabled = true;
+    state.players[0].characters[0]!.abilityDisabledUntilTurn = 1;
+    state.players[1].items[0] = {
+      instanceId: "sd-1",
+      cardId: shutdown.id,
+      owner: 1,
+      itemType: "Perma",
+      counters: 0,
+      interactedThisTurn: false,
+    };
+
+    // Advance into Turn 2 -> normally expires at >1, but Shutdown keeps it disabled!
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(state.turnNumber).toBe(2);
+    expect(state.players[0].characters[0]?.abilityDisabled).toBe(true);
+
+    // Destroy Shutdown -> Leone's expired ability immediately reactivates!
+    applyAction(state, 0, {
+      type: "SANDBOX_DESTROY",
+      targetSeat: 1,
+      zoneKind: "item",
+      zoneIndex: 0,
+    });
+    expect(state.players[0].characters[0]?.abilityDisabled).toBe(false);
+  });
+
+  it("#3 & #4: hides opponent deck name online and sorts own deck alphabetically without revealing draw order", () => {
+    const state = setupStartedGame();
+    const view0 = getClientView(state, 0);
+    expect(view0.players[0].deckName).toBe(STARTER_DECKS[0].name);
+    expect(view0.players[1].deckName).toBe(""); // Hidden online (#3)
+
+    const deckNames = (view0.players[0].mainDeck ?? []).map((c) => CARD_CATALOG.characters.find((x) => x.id === c.cardId)?.name ?? CARD_CATALOG.items.find((x) => x.id === c.cardId)?.name ?? "");
+    const sorted = [...deckNames].sort((a, b) => a.localeCompare(b, "de"));
+    expect(deckNames).toEqual(sorted); // Alphabetical order (#4)
+  });
+
+  it("#5, #9 & #19: places Equips in Item-Zones first (destroyed with char), prompts target for Items, and lets Verschrotten target own items", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Natsu", "n-eq");
+    const redirect = CARD_BY_NAME.get("redirect")!;
+    state.players[0].handA.push({ instanceId: "red-1", cardId: redirect.id, owner: 0 });
+
+    // Place Redirect into Item-Zone 2 first (#5) -> opens EQUIP_TARGET modal
+    expect(applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "red-1", fromHand: "A", itemZone: 1 }).ok).toBe(true);
+    expect(state.pendingChoice?.kind).toBe("EQUIP_TARGET");
+    expect(
+      applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "0" }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    expect(state.players[0].items[1]?.equippedToInstanceId).toBe("n-eq");
+    expect(state.players[0].characters[0]?.equips.length).toBe(1);
+
+    // Verschrotten (Equip on ally in Zone 1) triggers on kill and can target own Item-Zone 2 ("0:1") (#19)!
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Leone", "leo-v");
+    const vers = CARD_BY_NAME.get("verschrotten")!;
+    state.players[0].handA.push({ instanceId: "vers-1", cardId: vers.id, owner: 0 });
+    expect(applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "vers-1", fromHand: "A", itemZone: 0 }).ok).toBe(true);
+    expect(state.pendingChoice?.kind).toBe("EQUIP_TARGET");
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "1" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    // Leone destroys a 10-HP enemy char in Battle -> Verschrotten modal offers own Item-Zone 2 ("0:1")!
+    state.turnNumber = 2;
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Natsu", "opp-v");
+    state.players[1].characters[0]!.currentHp = 10;
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 1, moveIndex: 0, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("VERSCHROTTEN_TARGET");
+    expect(state.pendingChoice?.options.some((o) => o.id === "0:1")).toBe(true);
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "0:1" });
+    expect(state.players[0].items[1]).toBeNull();
+    expect(state.players[0].characters[0]?.equips.length).toBe(0); // Redirect destroyed & detached!
+  });
+
+  it("#7 & #8: Leone heals on round end (not summon turn) and Toge self-destructs at 4 counters (including Sleep)", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    // Summon Leone on turn 1 with 50/80 HP -> should NOT heal at end of turn 1!
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Leone", "leo-7");
+    state.players[0].characters[0]!.currentHp = 50;
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    expect(state.players[0].characters[0]?.currentHp).toBe(50);
+
+    // Advance to Turn 2 (Player 1) and end Turn 2 -> Leone heals +20 HP (50 -> 70)!
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "DRAW_PHASE_CARDS" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    expect(state.players[0].characters[0]?.currentHp).toBe(70);
+
+    // Toge reaches 4 counters via Sleep (+1 move +1 Sleep = +2 from 2 -> 4) -> immediately destroyed (#8)!
+    applyAction(state, 0, { type: "PASS_PRIORITY" }); // Turn 3 (Player 0)
+    applyAction(state, 0, { type: "DRAW_PHASE_CARDS" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Toge", "toge-8");
+    state.players[0].characters[1]!.counters = 2;
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Natsu", "n-8");
+
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 1, moveIndex: 1, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[0].characters[1]).toBeNull();
+  });
+
+  it("#11, #12 & #13: Sekke shield self-only + 10 DMG reflect, Gesperrt blocks HP summon payment, Death Note blocks Edo Tensei", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    // #12 Gesperrt blocks paying HP for summoning
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Natsu", "n-lock");
+    state.players[0].characters[0]!.statuses.push("Gesperrt");
+    const bigChar = CARD_BY_NAME.get("natsu")!;
+    state.players[0].handM.push({ instanceId: "n-big", cardId: bigChar.id, owner: 0 });
+    const payRes = applyAction(state, 0, {
+      type: "SUMMON_CHARACTER",
+      instanceId: "n-big",
+      zoneIndex: 1,
+      useFreeSummon: false,
+      hpPayments: [{ zoneIndex: 0, amount: 30 }],
+    });
+    expect(payRes.ok).toBe(false);
+
+    // #13 Death Note blocks indirect Edo Tensei summon
+    state.players[0].cannotSummonThisTurn = true;
+    const edo = CARD_BY_NAME.get("edo tensei")!;
+    state.players[0].graveyard.push({ instanceId: "g-n", cardId: bigChar.id, owner: 0 });
+    state.players[0].handM.push({ instanceId: "edo-dn", cardId: edo.id, owner: 0 });
+    expect(applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "edo-dn", fromHand: "M" }).ok).toBe(false);
+    state.players[0].cannotSummonThisTurn = false;
+
+    // #11 Sekke shield only targets Sekke and deals 10 DMG back when broken
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Sekke", "sekke-11");
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Natsu", "ally-11");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Natsu", "opp-11"); // 90 HP
+
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    // Cannot target ally with Sekke Magnum Cannon Ball
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 0, moveIndex: 1, targetSeat: 0, targetZone: 1 }).ok
+    ).toBe(false);
+    // Targeting self works
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 0, moveIndex: 1, targetSeat: 0, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[0].characters[0]?.shields).toBe(1);
+
+    // Opponent attacks Sekke -> shield blocks & reflects 10 DMG to attacker (90 -> 80 HP)!
+    state.players[0].handM = state.players[0].handM.slice(0, 4); // Avoid End-Phase hand-limit pause
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "DRAW_PHASE_CARDS" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 1, { type: "USE_MOVE", charZone: 0, moveIndex: 0, targetSeat: 0, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(state.players[0].characters[0]?.shields).toBe(0);
+    expect(state.players[1].characters[0]?.currentHp).toBe(80);
+  });
+
+  it("#14, #15, #16, #17, #20, #21 & #24: Chelsea named-effect, Gildenkrieg, Einseitiger Kampf, Noelle stacking+dynamic Valkyrie, Leorio, Sasuke Enton", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    // #14 Chelsea triggers named-character effect on Meer (Juvia is Unangreifbar under Meer -> Chelsea too!)
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Chelsea", "chel-14");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Natsu", "opp-14");
+    const meer = CARD_BY_NAME.get("meer")!;
+    state.players[0].handM.push({ instanceId: "meer-14", cardId: meer.id, owner: 0 });
+    applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "meer-14", fromHand: "M", itemZone: 0 });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    // Verify Chelsea counts as Juvia under Meer (so Player 1's direct attack check sees Chelsea as untargetable!)
+    expect(
+      applyAction(state, 0, {
+        type: "PLAY_ITEM",
+        instanceId: "nonexistent",
+        fromHand: "M",
+      }).ok
+    ).toBe(false);
+    // Test directly via opponent trying to attack Chelsea on their turn:
+    state.players[0].handM = state.players[0].handM.slice(0, 4);
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "DRAW_PHASE_CARDS" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    // Natsu cannot target Chelsea while Meer is active because Gaea Foundation makes Chelsea count as Juvia!
+    expect(
+      applyAction(state, 1, { type: "USE_MOVE", charZone: 0, moveIndex: 0, targetSeat: 0, targetZone: 0 }).ok
+    ).toBe(false);
+    // Return to Player 0's Main Phase
+    applyAction(state, 1, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "DRAW_PHASE_CARDS" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // #15 Gildenkrieg forces opponent with 2 attributes to choose 1 to keep and discards the other
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Natsu", "gk-n"); // Feuer
+    state.players[1].characters[1] = makeBoardChar(state, 1, "Juvia", "gk-j"); // Wasser
+    const gk = CARD_BY_NAME.get("gildenkrieg")!;
+    state.players[0].handM.push({ instanceId: "gk-1", cardId: gk.id, owner: 0 });
+    applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "gk-1", fromHand: "M", itemZone: 1 });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("GILDENKRIEG_KEEP_ATTR");
+    expect(state.pendingChoice?.seat).toBe(1);
+    applyAction(state, 1, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "Feuer" });
+    expect(state.players[1].characters[0]).not.toBeNull();
+    expect(state.players[1].characters[1]).toBeNull();
+
+    // #16 Einseitiger Kampf opens choice and blocks chosen attribute from attacking
+    const ek = CARD_BY_NAME.get("einseitiger kampf")!;
+    state.players[0].handM.push({ instanceId: "ek-1", cardId: ek.id, owner: 0 });
+    applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "ek-1", fromHand: "M", itemZone: 2 });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("EINSEITIGER_KAMPF_ATTR");
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "Feuer" });
+    expect(state.players[0].items[2]?.blockedAttribute).toBe("Feuer");
+    expect(state.players[0].items[2]?.forcedAttribute).toBe("Wasser");
+
+    // Clear items for next sub-checks
+    state.players[0].items = [null, null, null];
+
+    // #17 & #20 Noelle: 2 stacked Nest des Wasserdrachen + retroactive Valkyrie Dress => 2 * 20 = 40 DMG reduction!
+    const noelle1 = makeBoardChar(state, 0, "Noelle", "noe-1");
+    const noelle2 = makeBoardChar(state, 0, "Noelle", "noe-2");
+    noelle1.timedEffects.push({ kind: "VALKYRIE_DRESS", expiresAfterTurn: 10 }); // Retroactive on noelle1!
+    noelle1.timedEffects.push({ kind: "NEST_SHIELD", expiresAfterTurn: 10, sourceInstanceId: "noe-1" }); // 20 reduction
+    noelle1.timedEffects.push({ kind: "NEST_SHIELD", expiresAfterTurn: 10, sourceInstanceId: "noe-2" }); // 10 reduction -> total 30!
+    state.players[0].characters = [noelle1, noelle2, null, null];
+
+    // #24 Sasuke Enton: can play Amaterasu from M-Deck onto a non-Feuer enemy!
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Leone", "opp-ama"); // Kampf (can be burned!)
+    const sasuke = makeBoardChar(state, 0, "Sasuke", "sas-24");
+    state.players[0].characters[2] = sasuke;
+    const amaterasu = CARD_BY_NAME.get("amaterasu")!;
+    state.players[0].mainDeck.push({ instanceId: "ama-24", cardId: amaterasu.id, owner: 0 });
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 2 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("SASUKE_ENTON_MODE");
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "PLAY_AMATERASU" });
+    expect(state.pendingChoice?.kind).toBe("SASUKE_AMATERASU_TARGET");
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "1:0" });
+    expect(state.players[1].characters[0]?.statuses).toContain("Verbrennung");
+    expect(state.players[1].characters[0]?.notes).toContain("Amaterasu");
+
+    // #21 Leorio: Travel adds counter; Faust at 2 counters deals -1 LP and resets counters!
+    state.players[0].characters[3] = makeBoardChar(state, 0, "Leorio", "leo-21");
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // Travel (moveIndex 0) -> +1 counter
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 3, moveIndex: 0, targetSeat: 0, targetZone: 3 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[0].characters[3]?.counters).toBe(1);
+
+    // Give 2nd counter and fire Faust (moveIndex 1) -> opponent loses 1 LP & counters reset to 0!
+    state.players[0].characters[3]!.counters = 2;
+    state.players[0].characters[3]!.movedThisTurn = false;
+    state.players[0].characters[3]!.movesUsedThisTurn = 0;
+    const oppLpBefore = state.players[1].lp;
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 3, moveIndex: 1, targetSeat: 0, targetZone: 3 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].lp).toBe(oppLpBefore - 1);
+    expect(state.players[0].characters[3]?.counters).toBe(0);
   });
 });

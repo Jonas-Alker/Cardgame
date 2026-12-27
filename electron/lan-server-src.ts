@@ -135,6 +135,7 @@ let activeServer: http.Server | null = null;
 let activeWss: WebSocketServer | null = null;
 let activePort: number | null = null;
 const rooms = new Map<string, LanRoom>();
+const lanBugReports: Array<{ id: string; createdAt: number; payload: unknown }> = [];
 
 export function getLanStatus(): LanServerStatus {
   if (!activeServer || activePort === null) {
@@ -246,6 +247,32 @@ export async function startLanServer(opts: {
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ roomCode: code }));
       });
+      return;
+    }
+
+    if (pathname === "/api/bug-reports" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 262144) req.destroy();
+      });
+      req.on("end", () => {
+        const id = `LAN-BUG-${Date.now().toString(36).toUpperCase()}`;
+        try {
+          lanBugReports.unshift({ id, createdAt: Date.now(), payload: JSON.parse(body || "{}") });
+          if (lanBugReports.length > 50) lanBugReports.length = 50;
+        } catch {
+          // ignore invalid json
+        }
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: true, id }));
+      });
+      return;
+    }
+
+    if (pathname === "/api/bug-reports" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ reports: lanBugReports }));
       return;
     }
 

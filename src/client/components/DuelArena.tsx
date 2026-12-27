@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Bug,
   Check,
   Coins,
   Copy,
@@ -34,7 +35,7 @@ import {
   type StatusEffect,
 } from "../../shared/types";
 import { ATTRIBUTE_STYLE, ITEM_STYLE, statusBadgeClass } from "../lib/theme";
-import { shareRoomUrl, type LanStatus } from "../lib/api";
+import { apiUrl, shareRoomUrl, type LanStatus } from "../lib/api";
 import {
   getSoundVolume,
   isSoundEnabled,
@@ -125,11 +126,90 @@ export function DuelArena({
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
   const [uiHint, setUiHint] = useState<string | null>(null);
   const hintTimerRef = useRef<number | null>(null);
+  const [bugModalOpen, setBugModalOpen] = useState(false);
+  const [bugDesc, setBugDesc] = useState("");
+  const [bugSubmitting, setBugSubmitting] = useState(false);
+  const [bugSubmittedId, setBugSubmittedId] = useState<string | null>(null);
+  const [bugError, setBugError] = useState<string | null>(null);
+  const [bugCopied, setBugCopied] = useState(false);
 
   function flashHint(msg: string) {
     setUiHint(msg);
     if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
     hintTimerRef.current = window.setTimeout(() => setUiHint(null), 5000);
+  }
+
+  function findEquippedCharName(seat: PlayerSeat, equippedToInstanceId?: string | null): string | null {
+    if (!equippedToInstanceId) return null;
+    for (const s of [seat, (seat === 0 ? 1 : 0) as PlayerSeat]) {
+      const found = view.players[s].characters.find((c) => c && c.instanceId === equippedToInstanceId);
+      if (found) return getCard(found.cardId).name;
+    }
+    return null;
+  }
+
+  async function submitBugReport() {
+    if (!bugDesc.trim()) return;
+    setBugSubmitting(true);
+    setBugError(null);
+    try {
+      const res = await fetch(apiUrl("/api/bug-reports"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roomCode: view.roomCode,
+          reporterName: playerName || me.name,
+          description: bugDesc.trim(),
+          turnNumber: view.turnNumber,
+          phase: view.phase,
+          log: view.log,
+          stateSnapshot: {
+            roomCode: view.roomCode,
+            mode: view.mode,
+            phase: view.phase,
+            turnNumber: view.turnNumber,
+            activeSeat: view.activeSeat,
+            prioritySeat: view.prioritySeat,
+            lastEventLabel: view.lastEventLabel,
+            chain: view.chain,
+            players: view.players.map((p) => ({
+              seat: p.seat,
+              name: p.name,
+              lp: p.lp,
+              chosenAttributes: p.chosenAttributes,
+              characters: p.characters,
+              items: p.items,
+              graveyardCount: p.graveyard.length,
+            })),
+          },
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; id?: string; error?: string };
+      if (!res.ok || !data.ok) {
+        setBugError(data.error || "Speichern fehlgeschlagen – du kannst den Report aber unten kopieren.");
+      } else {
+        setBugSubmittedId(data.id || "GESPEICHERT");
+        setBugDesc("");
+      }
+    } catch {
+      setBugError("Server nicht erreichbar – nutze „Report + Log kopieren“.");
+    } finally {
+      setBugSubmitting(false);
+    }
+  }
+
+  function copyBugReportPayload() {
+    const text = [
+      `=== BUG REPORT (Raum ${view.roomCode}, Zug ${view.turnNumber}, Phase ${view.phase}) ===`,
+      `Spieler: ${playerName || me.name}`,
+      `Beschreibung: ${bugDesc.trim() || "(keine)"}`,
+      ``,
+      `--- SPIELVERLAUF (${view.log.length} Einträge) ---`,
+      ...view.log.map((l) => `[Z${l.turn} ${l.phase}] ${l.message}`),
+    ].join("\n");
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setBugCopied(true);
+    setTimeout(() => setBugCopied(false), 2000);
   }
 
   const selectedCharObj: BoardCharacter | null = selectedBoardChar
@@ -429,17 +509,7 @@ export function DuelArena({
     }
 
     if (dragged.kind === "equip") {
-      if (existing === null) {
-        flashHint(`Ziehe Equip "${card.name}" direkt auf einen deiner Charaktere!`);
-        return;
-      }
-      setUiHint(null);
-      onAction({
-        type: "PLAY_ITEM",
-        instanceId: dragged.instanceId,
-        fromHand: dragged.fromHand,
-        equipTargetZone: zoneIndex,
-      });
+      flashHint(`Ziehe Equip "${card.name}" zuerst auf eine freie Item-Zone (1–3) – danach wählst du den Charakter!`);
       return;
     }
 
@@ -474,11 +544,12 @@ export function DuelArena({
       flashHint(`Charaktere wie "${card.name}" gehören in eine freie Charakterzone (Zone 1–4)!`);
       return;
     }
-    if (dragged.kind === "equip") {
-      flashHint(`Equip-Items wie "${card.name}" werden direkt auf einen deiner Charaktere gezogen!`);
-      return;
-    }
-    if (me.items[itemZone] !== null) {
+    const existingItem = me.items[itemZone];
+    const canStackZorro =
+      existingItem !== null &&
+      card.name === "Zorros Schwert" &&
+      getCard(existingItem.cardId).name === "Zorros Schwert";
+    if (existingItem !== null && !canStackZorro) {
       flashHint(`Item-Zone ${itemZone + 1} ist bereits belegt – ziehe auf eine freie Item-Zone!`);
       return;
     }
@@ -595,15 +666,9 @@ export function DuelArena({
       return;
     }
 
-    // 2. Equip onto own character
-    if (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "equip" && seat === mySeat && char !== null) {
-      onAction({
-        type: "PLAY_ITEM",
-        instanceId: pending.instanceId,
-        fromHand: pending.fromHand,
-        equipTargetZone: zone,
-      });
-      setPending(null);
+    // 2. Equip must be placed on an Item-Zone first (#5)
+    if (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "equip") {
+      flashHint("Lege Equip-Items zuerst auf eine freie Item-Zone (1–3) – danach wählst du den Charakter!");
       return;
     }
 
@@ -657,27 +722,45 @@ export function DuelArena({
 
   function handleBoardItemClick(seat: PlayerSeat, zone: number) {
     const item = view.players[seat].items[zone];
-    if (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any") {
-      if (item !== null) {
-        onAction({
-          type: "PLAY_ITEM",
-          instanceId: pending.instanceId,
-          fromHand: pending.fromHand,
-          targetSeat: seat,
-          targetZone: zone,
-        });
-        setPending(null);
-        return;
+    if (pending?.kind === "PLAY_ITEM") {
+      if (pending.needsTarget === "equip" && seat === mySeat) {
+        const canStackZorro =
+          item !== null &&
+          getCard(pending.cardId).name === "Zorros Schwert" &&
+          getCard(item.cardId).name === "Zorros Schwert";
+        if (item === null || canStackZorro) {
+          onAction({
+            type: "PLAY_ITEM",
+            instanceId: pending.instanceId,
+            fromHand: pending.fromHand,
+            itemZone: zone,
+          });
+          setPending(null);
+          return;
+        }
       }
-      if (seat === mySeat && item === null) {
-        onAction({
-          type: "PLAY_ITEM",
-          instanceId: pending.instanceId,
-          fromHand: pending.fromHand,
-          itemZone: zone,
-        });
-        setPending(null);
-        return;
+      if (pending.needsTarget === "any") {
+        if (seat === mySeat && item === null) {
+          onAction({
+            type: "PLAY_ITEM",
+            instanceId: pending.instanceId,
+            fromHand: pending.fromHand,
+            itemZone: zone,
+          });
+          setPending(null);
+          return;
+        }
+        if (item !== null) {
+          onAction({
+            type: "PLAY_ITEM",
+            instanceId: pending.instanceId,
+            fromHand: pending.fromHand,
+            targetSeat: seat,
+            targetZone: zone,
+          });
+          setPending(null);
+          return;
+        }
       }
     }
     if (item) {
@@ -779,7 +862,10 @@ export function DuelArena({
                   </div>
 
                   <div className="text-xs text-slate-300">
-                    Deck: <strong className="text-indigo-300">{p.deckName || "Kein Deck"}</strong>
+                    Deck:{" "}
+                    <strong className="text-indigo-300">
+                      {p.deckName || (seat !== mySeat && view.mode === "online" ? "Verdecktes Deck" : "Kein Deck")}
+                    </strong>
                   </div>
 
                   {canEdit && (
@@ -997,6 +1083,17 @@ export function DuelArena({
               {me.allowSpectatorHand ? "Hand: Offen" : "Hand: Geheim"}
             </button>
           )}
+          <button
+            onClick={() => {
+              setBugModalOpen(true);
+              setBugSubmittedId(null);
+              setBugError(null);
+            }}
+            title="Fehler melden (hängt den aktuellen Spielverlauf automatisch an)"
+            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-2.5 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-900/60 cursor-pointer"
+          >
+            <Bug className="h-3.5 w-3.5" /> Fehler melden
+          </button>
           <button
             onClick={onOpenRuleset}
             title="Regelwerk, Glossar & Banlist nachschlagen"
@@ -1486,20 +1583,29 @@ export function DuelArena({
               </div>
             )}
 
-            {/* Opponent Item Row (3 zones) */}
-            <div className="grid grid-cols-5 gap-2 items-center">
+            {/* Opponent Item Row (6-col Ruleset Layout: [M-Deck][Friedhof][Item1][Item2][Item3][ ]) */}
+            <div className="grid grid-cols-6 gap-2 items-center">
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-center text-[10px] text-slate-400">
                 <div className="font-bold text-amber-300">M-Deck</div>
                 <div className="text-base font-black text-white">{opp.mainDeckCount}</div>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-center text-[10px] text-slate-400">
-                <div className="font-bold text-slate-300">Friedhof</div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeckSearchTab(oppSeat === 0 ? "G0" : "G1");
+                  setSidebarTab("zones");
+                }}
+                title="Gegnerischen Friedhof rechts öffnen"
+                className="rounded-xl border border-slate-700 bg-slate-950/60 p-2 text-center text-[10px] text-slate-300 hover:bg-slate-800 hover:border-rose-500/50 transition cursor-pointer"
+              >
+                <div className="font-bold text-slate-200">Friedhof</div>
                 <div className="text-base font-black text-white">{opp.graveyard.length}</div>
-              </div>
+              </button>
               {[0, 1, 2].map((iz) => {
                 const it = opp.items[iz];
                 const dropKey = `opp-item-${iz}`;
                 const isDragTarget = draggingCard?.kind === "item" && it !== null;
+                const eqName = it ? findEquippedCharName(oppSeat, it.equippedToInstanceId) : null;
                 return (
                   <div
                     key={iz}
@@ -1524,8 +1630,18 @@ export function DuelArena({
                   >
                     {it ? (
                       <div className="text-center">
-                        <div className="text-[11px] font-bold text-white leading-tight">{getCard(it.cardId).name}</div>
-                        <div className="text-[9px] text-slate-400">{it.itemType}</div>
+                        <div className="text-[11px] font-bold text-white leading-tight">
+                          {getCard(it.cardId).name}
+                          {it.stackedCards && it.stackedCards.length > 1 ? ` ×${it.stackedCards.length}` : ""}
+                        </div>
+                        <div className="text-[9px] text-slate-400">
+                          {eqName ? `🗡️ → ${eqName}` : it.itemType}
+                        </div>
+                        {it.blockedAttribute && it.forcedAttribute && (
+                          <div className="text-[8px] font-bold text-amber-300">
+                            🚫{it.blockedAttribute} / ⚔️{it.forcedAttribute}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       `Item ${iz + 1}`
@@ -1533,10 +1649,11 @@ export function DuelArena({
                   </div>
                 );
               })}
+              <div className="pointer-events-none" aria-hidden="true" />
             </div>
 
-            {/* Opponent Character Row (4 zones) */}
-            <div className="grid grid-cols-5 gap-2 items-center">
+            {/* Opponent Character Row (6-col Ruleset Layout: [A-Deck][Char1][Char2][Char3][Char4][ ]) */}
+            <div className="grid grid-cols-6 gap-2 items-center">
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-center text-[10px] text-slate-400">
                 <div className="font-bold text-sky-300">A-Deck</div>
                 <div className="text-base font-black text-white">{opp.equipDeckCount}</div>
@@ -1576,6 +1693,7 @@ export function DuelArena({
                       <CardTile
                         cardId={ch.cardId}
                         boardChar={ch}
+                        currentTurn={view.turnNumber}
                         compact
                         selected={selectedBoardChar?.seat === oppSeat && selectedBoardChar.zone === cz}
                         highlight={isTargetHighlight ? "target" : null}
@@ -1587,6 +1705,7 @@ export function DuelArena({
                   </div>
                 );
               })}
+              <div className="pointer-events-none" aria-hidden="true" />
             </div>
           </div>
 
@@ -1599,18 +1718,17 @@ export function DuelArena({
             <div className="h-px flex-1 bg-gradient-to-l from-transparent via-slate-700/80 to-slate-700/80" />
           </div>
 
-          {/* MY SIDE OF THE BOARD (Exact Ruleset Layout: Char 1-4 | A-Deck, Item 1-3 | Friedhof | M-Deck) */}
+          {/* MY SIDE OF THE BOARD (6-col Ruleset Layout: [ ][Char1-4][A-Deck], [ ][Item1-3][Friedhof][M-Deck]) */}
           <div className="rounded-2xl border border-indigo-500/25 bg-slate-900/55 p-2.5 space-y-2">
             {/* My Character Row */}
-            <div className="grid grid-cols-5 gap-2 items-center">
+            <div className="grid grid-cols-6 gap-2 items-center">
+              <div className="pointer-events-none" aria-hidden="true" />
               {[0, 1, 2, 3].map((cz) => {
                 const ch = me.characters[cz];
                 const dropKey = `my-char-${cz}`;
                 const dragCanSummonHere = draggingCard?.kind === "character" && ch === null;
-                const dragCanEquipHere = draggingCard?.kind === "equip" && ch !== null;
                 const dragCanTargetHere = draggingCard?.kind === "item" && ch !== null;
                 const canDropSummon = (pending?.kind === "SUMMON" && summonPaymentValid && ch === null) || dragCanSummonHere;
-                const canEquipTarget = (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "equip" && ch !== null) || dragCanEquipHere;
                 const isTrapped = me.trappedCharZones.includes(cz);
                 return (
                   <div
@@ -1642,10 +1760,11 @@ export function DuelArena({
                       <CardTile
                         cardId={ch.cardId}
                         boardChar={ch}
+                        currentTurn={view.turnNumber}
                         compact
                         selected={selectedBoardChar?.seat === mySeat && selectedBoardChar.zone === cz}
                         highlight={
-                          canEquipTarget || dragCanTargetHere
+                          dragCanTargetHere
                             ? "playable"
                             : view.phase === "BATTLE" && isMyTurn && hasPriority && !ch.movedThisTurn
                               ? "playable"
@@ -1684,14 +1803,22 @@ export function DuelArena({
               </button>
             </div>
 
-            {/* My Item Row */}
-            <div className="grid grid-cols-5 gap-2 items-center">
+            {/* My Item Row (6-col Ruleset Layout: [ ][Item1][Item2][Item3][Friedhof][M-Deck]) */}
+            <div className="grid grid-cols-6 gap-2 items-center">
+              <div className="pointer-events-none" aria-hidden="true" />
               {[0, 1, 2].map((iz) => {
                 const it = me.items[iz];
                 const dropKey = `my-item-${iz}`;
+                const draggingZorro = draggingCard && getCard(draggingCard.cardId).name === "Zorros Schwert";
+                const pendingZorro = pending?.kind === "PLAY_ITEM" && getCard(pending.cardId).name === "Zorros Schwert";
+                const canStackZorro =
+                  it !== null && getCard(it.cardId).name === "Zorros Schwert" && (draggingZorro || pendingZorro);
                 const canDropItem =
-                  (draggingCard?.kind === "item" || (pending?.kind === "PLAY_ITEM" && pending.needsTarget === "any")) &&
-                  it === null;
+                  (draggingCard?.kind === "item" ||
+                    draggingCard?.kind === "equip" ||
+                    pending?.kind === "PLAY_ITEM") &&
+                  (it === null || canStackZorro);
+                const eqName = it ? findEquippedCharName(mySeat, it.equippedToInstanceId) : null;
                 return (
                   <div
                     key={iz}
@@ -1718,8 +1845,18 @@ export function DuelArena({
                   >
                     {it ? (
                       <div className="text-center">
-                        <div className="text-[11px] font-bold text-white leading-tight">{getCard(it.cardId).name}</div>
-                        <div className="text-[9px] text-slate-400">{it.itemType}</div>
+                        <div className="text-[11px] font-bold text-white leading-tight">
+                          {getCard(it.cardId).name}
+                          {it.stackedCards && it.stackedCards.length > 1 ? ` ×${it.stackedCards.length}` : ""}
+                        </div>
+                        <div className="text-[9px] text-slate-400">
+                          {eqName ? `🗡️ → ${eqName}` : it.itemType}
+                        </div>
+                        {it.blockedAttribute && it.forcedAttribute && (
+                          <div className="text-[8px] font-bold text-amber-300">
+                            🚫{it.blockedAttribute} / ⚔️{it.forcedAttribute}
+                          </div>
+                        )}
                       </div>
                     ) : canDropItem ? (
                       `+ Item ${iz + 1} ablegen`
@@ -2006,8 +2143,8 @@ export function DuelArena({
                 </div>
                 <p className="text-[11px] text-slate-300">
                   {pending.needsTarget === "equip"
-                    ? "👉 Klicke auf einen deiner Charaktere, um ihn auszurüsten."
-                    : "👉 Klicke auf eine freie Item-Zone, ein Ziel auf dem Feld – oder aktiviere direkt:"}
+                    ? "👉 Klicke auf eine freie Item-Zone (1–3) – danach wählst du den Charakter zum Ausrüsten!"
+                    : "👉 Klicke zuerst auf eine freie Item-Zone (1–3) – danach wählst du bei Bedarf das Ziel (oder klicke direkt ein Ziel):"}
                 </p>
                 {pending.needsTarget !== "equip" && (
                   <button
@@ -2119,6 +2256,13 @@ export function DuelArena({
                     ⚡ Auto-Pass: {autoPass ? "AN" : "AUS"}
                   </button>
                 </div>
+
+                {/* Show EXACTLY what you are reacting to (#10!) */}
+                {view.lastEventLabel && hasPriority && !needsMyDraw && (!isMyTurn || view.chain.length > 0) && (
+                  <div className="rounded-lg border border-amber-400/55 bg-amber-950/50 px-2.5 py-1.5 text-[11px] font-bold text-amber-200">
+                    🎯 Reaktion auf: <span className="text-white">{view.lastEventLabel}</span>
+                  </div>
+                )}
 
                 {/* Clear 1-sentence instruction */}
                 <p className="text-[11px] text-slate-300 leading-snug">
@@ -2309,7 +2453,11 @@ export function DuelArena({
             {sidebarTab === "inspect" && (
               <>
                 {activeInspectedCard ? (
-                  <CardDetailPanel card={activeInspectedCard} boardChar={selectedCharObj} />
+                  <CardDetailPanel
+                    card={activeInspectedCard}
+                    boardChar={selectedCharObj}
+                    currentTurn={view.turnNumber}
+                  />
                 ) : (
                   <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-center text-xs text-slate-500">
                     Klicke oder fahre über eine Karte, um Details, Moves und Hybrid-Aktionen zu sehen.
@@ -2317,7 +2465,45 @@ export function DuelArena({
                 )}
 
                 {/* Board Character Actions (Moves, Active Ability, optional Hybrid Sandbox Controls) */}
-                {!isSpectator && selectedBoardChar && selectedCharObj && (selectedBoardChar.seat === mySeat || showSandboxBar) && (
+                {!isSpectator && selectedBoardChar && selectedCharObj && (selectedBoardChar.seat === mySeat || showSandboxBar) && (() => {
+                  const selCard = getCharacterCard(selectedCharObj.cardId);
+                  const shutdownActive =
+                    view.players[0].items.some((it) => it && getCard(it.cardId).name === "Shutdown") ||
+                    view.players[1].items.some((it) => it && getCard(it.cardId).name === "Shutdown");
+                  const currentRound = Math.ceil(view.turnNumber / 2);
+                  const isSasuke = selCard?.name === "Sasuke";
+                  const sasukeCanUse =
+                    isSasuke &&
+                    (!selectedCharObj.sasukeAmaterasuUsed ||
+                      selectedCharObj.sasukeMoveBurnUsedRound !== currentRound);
+                  const canShowActiveAbilityBtn =
+                    hasPriority &&
+                    !selectedCharObj.abilityDisabled &&
+                    !shutdownActive &&
+                    selCard !== null &&
+                    (isSasuke
+                      ? sasukeCanUse
+                      : !selCard.ability.likelyPassive &&
+                        (!selectedCharObj.abilityUsed ||
+                          (selCard.name === "Chrollo" &&
+                            selectedCharObj.equips.some((e) => getCard(e.cardId).name === "Lesezeichen") &&
+                            selectedCharObj.extraMoves.length < 2)));
+                  const SELF_TARGET_MOVES = new Set([
+                    "Sekke Magnum Cannon Ball",
+                    "Sekke Shooting Star",
+                    "Travel",
+                    "Nest des Wasserdrachen",
+                    "Valkyrie Dress",
+                    "Schlachtruf",
+                    "Schwarzes Loch",
+                    "Wool Shield",
+                    "March of the Dead",
+                    "Explodierende Wasserschockwelle",
+                    "Full Cowl",
+                    "Byakugou no In",
+                  ]);
+
+                  return (
                   <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3 space-y-3 text-xs">
                     {/* Battle Moves (only for own character in Battle Phase) */}
                     {selectedBoardChar.seat === mySeat && (
@@ -2329,33 +2515,46 @@ export function DuelArena({
                           <div className="space-y-1">
                             {getCharacterMoves(selectedCharObj).map((m, idx) => {
                               const locked = selectedCharObj.lockedMoveIndices.includes(idx);
+                              const isLeorioAutoFaust =
+                                selCard?.name === "Leorio" && m.name === "Faust" && selectedCharObj.counters >= 1;
+                              const isSelfMove = SELF_TARGET_MOVES.has(m.name) || isLeorioAutoFaust;
                               return (
                                 <button
                                   key={idx}
                                   disabled={locked}
-                                  onClick={() =>
-                                    setPending({
-                                      kind: "USE_MOVE",
-                                      charZone: selectedBoardChar.zone,
-                                      moveIndex: idx,
-                                    })
-                                  }
+                                  onClick={() => {
+                                    if (isSelfMove) {
+                                      onAction({
+                                        type: "USE_MOVE",
+                                        charZone: selectedBoardChar.zone,
+                                        moveIndex: idx,
+                                        targetSeat: mySeat,
+                                        targetZone: selectedBoardChar.zone,
+                                      });
+                                    } else {
+                                      setPending({
+                                        kind: "USE_MOVE",
+                                        charZone: selectedBoardChar.zone,
+                                        moveIndex: idx,
+                                      });
+                                    }
+                                  }}
                                   className="w-full rounded-lg bg-rose-600/90 px-3 py-1.5 text-left font-bold text-white hover:bg-rose-500 disabled:opacity-40 cursor-pointer"
                                 >
-                                  {locked ? "🔒" : "⚔️"} Move {idx + 1}: {m.name}{" "}
+                                  {locked ? "🔒" : isSelfMove ? "✨" : "⚔️"} Move {idx + 1}: {m.name}{" "}
                                   {m.damageFormula || (m.damage ? `(${m.damage})` : "")}
+                                  {isLeorioAutoFaust
+                                    ? selectedCharObj.counters === 1
+                                      ? " (Item zerstören)"
+                                      : " (−1 LP!)"
+                                    : ""}
                                 </button>
                               );
                             })}
                           </div>
                         )}
 
-                        {hasPriority &&
-                          !selectedCharObj.abilityDisabled &&
-                          (!selectedCharObj.abilityUsed ||
-                            (getCard(selectedCharObj.cardId).name === "Chrollo" &&
-                              selectedCharObj.equips.some((e) => getCard(e.cardId).name === "Lesezeichen") &&
-                              selectedCharObj.extraMoves.length < 2)) && (
+                        {canShowActiveAbilityBtn && (
                           <button
                             onClick={() =>
                               onAction({
@@ -2365,8 +2564,15 @@ export function DuelArena({
                             }
                             className="w-full rounded-lg bg-violet-600 px-3 py-1.5 font-bold text-white hover:bg-violet-500 cursor-pointer"
                           >
-                            ⛓️ Aktive Fähigkeit zünden (1x)
+                            {isSasuke
+                              ? "🔥 Enton aktivieren (Amaterasu / Verschieben)"
+                              : "⛓️ Aktive Fähigkeit zünden (1x)"}
                           </button>
+                        )}
+                        {shutdownActive && selCard && (!selCard.ability.likelyPassive || isSasuke) && (
+                          <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 px-2.5 py-1 text-[11px] text-rose-200">
+                            🔇 Shutdown aktiv: Fähigkeiten können nicht aktiviert werden.
+                          </div>
                         )}
                       </div>
                     )}
@@ -2623,7 +2829,8 @@ export function DuelArena({
                     </div>
                     )}
                   </div>
-                )}
+                  );
+                })()}
               </>
             )}
 
@@ -2826,6 +3033,87 @@ export function DuelArena({
           </div>
         </aside>
       </div>
+
+      {/* IN-GAME BUG REPORT MODAL */}
+      {bugModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border border-rose-500/50 bg-slate-900 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-rose-400">
+                  Fehler melden • Raum {view.roomCode} • Zug {view.turnNumber} ({view.phase})
+                </div>
+                <h3 className="text-lg font-black text-white mt-0.5">🐛 Bug Report mit Spielverlauf</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBugModalOpen(false)}
+                className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-[11px] text-slate-300">
+              📎 Automatisch angehängt: <strong>{view.log.length} Log-Einträge</strong> + aktueller Spielfeld-Zustand (LP, Karten, Effekte, Kette).
+            </div>
+
+            {bugSubmittedId ? (
+              <div className="rounded-xl border border-emerald-500/50 bg-emerald-950/40 p-4 text-center space-y-2">
+                <div className="text-2xl">✅</div>
+                <div className="text-sm font-bold text-emerald-200">
+                  Bug Report erfolgreich gespeichert!
+                </div>
+                <div className="font-mono text-xs text-emerald-300">ID: {bugSubmittedId}</div>
+                <button
+                  type="button"
+                  onClick={() => setBugModalOpen(false)}
+                  className="mt-2 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-500 cursor-pointer"
+                >
+                  Zurück zum Spiel
+                </button>
+              </div>
+            ) : (
+              <>
+                <textarea
+                  rows={4}
+                  value={bugDesc}
+                  onChange={(e) => setBugDesc(e.target.value)}
+                  placeholder="Was ist gerade passiert – und was hätte laut Regelwerk passieren sollen?"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs text-white placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
+                  autoFocus
+                />
+
+                {bugError && (
+                  <div className="rounded-lg border border-rose-500/50 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+                    ⚠️ {bugError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={copyBugReportPayload}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                  >
+                    {bugCopied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    {bugCopied ? "Kopiert!" : "Report + Log kopieren"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bugSubmitting || !bugDesc.trim()}
+                    onClick={submitBugReport}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-rose-500 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Bug className="h-3.5 w-3.5" />
+                    {bugSubmitting ? "Sende..." : "Fehler + Log absenden"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

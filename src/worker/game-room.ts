@@ -36,6 +36,20 @@ export class GameRoom extends DurableObject<Env> {
           updated_at INTEGER NOT NULL
         )
       `);
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS bug_reports (
+          id TEXT PRIMARY KEY,
+          created_at INTEGER NOT NULL,
+          room_code TEXT NOT NULL,
+          app_version TEXT NOT NULL,
+          reporter TEXT NOT NULL,
+          description TEXT NOT NULL,
+          phase TEXT NOT NULL,
+          turn_number INTEGER NOT NULL,
+          log_json TEXT NOT NULL,
+          snapshot_json TEXT NOT NULL
+        )
+      `);
       this.loadFromSql();
     });
   }
@@ -65,6 +79,81 @@ export class GameRoom extends DurableObject<Env> {
       JSON.stringify(this.seatTokens),
       Date.now()
     );
+  }
+
+  async saveBugReport(report: {
+    roomCode: string;
+    appVersion: string;
+    reporter: string;
+    description: string;
+    phase: string;
+    turnNumber: number;
+    logJson: string;
+    snapshotJson: string;
+  }): Promise<{ ok: true; id: string; createdAt: number }> {
+    const id = `BUG-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+    const createdAt = Date.now();
+    this.ctx.storage.sql.exec(
+      `INSERT INTO bug_reports (id, created_at, room_code, app_version, reporter, description, phase, turn_number, log_json, snapshot_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      createdAt,
+      String(report.roomCode || "").slice(0, 16),
+      String(report.appVersion || "").slice(0, 32),
+      String(report.reporter || "Anonym").slice(0, 40),
+      String(report.description || "").slice(0, 4000),
+      String(report.phase || "").slice(0, 32),
+      Number(report.turnNumber || 0),
+      String(report.logJson || "[]").slice(0, 100_000),
+      String(report.snapshotJson || "null").slice(0, 100_000)
+    );
+    return { ok: true, id, createdAt };
+  }
+
+  async listBugReports(limit = 50): Promise<
+    {
+      id: string;
+      createdAt: number;
+      roomCode: string;
+      appVersion: string;
+      reporter: string;
+      description: string;
+      phase: string;
+      turnNumber: number;
+      logJson: string;
+      snapshotJson: string;
+    }[]
+  > {
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+    const rows = this.ctx.storage.sql
+      .exec<{
+        id: string;
+        created_at: number;
+        room_code: string;
+        app_version: string;
+        reporter: string;
+        description: string;
+        phase: string;
+        turn_number: number;
+        log_json: string;
+        snapshot_json: string;
+      }>(
+        "SELECT id, created_at, room_code, app_version, reporter, description, phase, turn_number, log_json, snapshot_json FROM bug_reports ORDER BY created_at DESC LIMIT ?",
+        safeLimit
+      )
+      .toArray();
+    return rows.map((r) => ({
+      id: r.id,
+      createdAt: r.created_at,
+      roomCode: r.room_code,
+      appVersion: r.app_version,
+      reporter: r.reporter,
+      description: r.description,
+      phase: r.phase,
+      turnNumber: r.turn_number,
+      logJson: r.log_json,
+      snapshotJson: r.snapshot_json,
+    }));
   }
 
   async initRoom(roomCode: string, mode: "online" | "hotseat", bestOf: 1 | 3): Promise<{ ok: true }> {
