@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ALL_CARDS, validateDeck } from "../../shared/cards";
+import { CHANGELOG } from "../../shared/changelog";
 import { APP_VERSION, GIT_SHA } from "../../shared/version";
 import type { DeckList } from "../../shared/types";
 import {
@@ -94,6 +95,7 @@ export function LobbyView({
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
+  const [changelogOpen, setChangelogOpen] = useState(false);
 
   async function runUpdateCheck(silent = false) {
     setUpdateChecking(true);
@@ -524,11 +526,19 @@ export function LobbyView({
         {/* Desktop .exe Server & Update Footer Bar */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-slate-400">
-              {desktop ? "🖥️ PC-App" : "🌐 Web-App"}{" "}
-              <strong className="text-slate-200">v{APP_VERSION}</strong>{" "}
+            <button
+              type="button"
+              onClick={() => setChangelogOpen(true)}
+              title="Changelog aller Versionen anzeigen"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1 font-semibold text-slate-300 hover:border-indigo-400/60 hover:text-white transition cursor-pointer"
+            >
+              <span>{desktop ? "🖥️ PC-App" : "🌐 Web-App"}</span>
+              <strong className="text-indigo-300">v{APP_VERSION}</strong>
               <span className="font-mono text-[10px] text-slate-500">#{GIT_SHA}</span>
-            </span>
+              <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200 border border-indigo-400/30">
+                Changelog
+              </span>
+            </button>
             <button
               disabled={updateChecking}
               onClick={() => void runUpdateCheck(false)}
@@ -591,6 +601,79 @@ export function LobbyView({
           )}
         </div>
       </div>
+
+      {/* CHANGELOG MODAL */}
+      {changelogOpen && (
+        <div
+          onClick={() => setChangelogOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl border border-indigo-500/50 bg-slate-900 shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-5 py-4 bg-slate-950/70">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400">
+                  Anime TCG Arena • Versionsverlauf
+                </div>
+                <h3 className="text-lg font-black text-white mt-0.5">
+                  📋 Changelog (v0.1.0 – v{APP_VERSION})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChangelogOpen(false)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
+              >
+                Schließen ✕
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {CHANGELOG.map((entry) => {
+                const isCurrent = entry.version === APP_VERSION;
+                return (
+                  <div
+                    key={entry.version}
+                    className={`rounded-xl border p-4 space-y-2 ${
+                      isCurrent
+                        ? "border-indigo-500/60 bg-indigo-950/25"
+                        : "border-slate-800 bg-slate-950/60"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-lg bg-indigo-600/30 border border-indigo-400/50 px-2 py-0.5 font-mono text-xs font-extrabold text-indigo-200">
+                          v{entry.version}
+                        </span>
+                        <h4 className="text-sm font-extrabold text-white">{entry.title}</h4>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {entry.tag && (
+                          <span className="rounded-full bg-slate-800 border border-slate-700 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                            {entry.tag}
+                          </span>
+                        )}
+                        {isCurrent && (
+                          <span className="rounded-full bg-emerald-500/20 border border-emerald-400/50 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                            Aktuell
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <ul className="list-disc pl-5 space-y-1 text-xs text-slate-300 leading-relaxed">
+                      {entry.changes.map((line, i) => (
+                        <li key={i}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

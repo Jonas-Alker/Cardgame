@@ -1,0 +1,71 @@
+export interface ChangelogEntry {
+  version: string;
+  title: string;
+  tag?: string;
+  changes: string[];
+}
+
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.4.1",
+    title: "Changelog direkt in der App",
+    tag: "UI",
+    changes: [
+      "Klick auf die Versionsnummer unten in der Lobby öffnet jetzt das vollständige Changelog ab v0.1.0.",
+    ],
+  },
+  {
+    version: "0.4.0",
+    title: "In-Game Bug-Reporter & 24 Playtest-Fixes",
+    tag: "Großes Update",
+    changes: [
+      "Neuer „🐛 Fehler melden“-Button jederzeit in der Arena: hängt Spielverlauf (Log) & Spielfeld-Zustand automatisch an und speichert den Report.",
+      "Verschobenes 6-Spalten-Spielfeld exakt nach Regelwerk + klickbarer gegnerischer Friedhof.",
+      "Equips & Items werden erst auf eine freie Item-Zone (1–3) gelegt, danach folgt die Zielauswahl; Equips werden beim Tod des Charakters mit zerstört.",
+      "Gegner-Deck in der Lobby verborgen; eigenes Deck beim Durchsuchen alphabetisch sortiert (kein Ziehen-Spoiler).",
+      "Reaktionsziel („🎯 Reaktion auf: ...“), Rest-Zugzähler auf Feldkarten und Umwandlung (Farbwechsel + „Temp: Attribut“) direkt sichtbar.",
+      "Passive Fähigkeiten sind nicht mehr aktivierbar; „Gesperrt“ blockt jetzt alle Interaktionen inkl. HP-Zahlung fürs Beschwören; Death Note blockt auch indirekte Beschwörungen.",
+      "Karten-Fixes: Leone, Toge (Zerstörung bei 4 Zählern), Sekke (Schild nur für sich + 10 DMG Reflektion), Chelsea (Gaea Foundation), Gildenkrieg & Bunte Truppe, Einseitiger Kampf, Noelle (Valkyrie Dress + Stacking), Verschrotten (auch eigene Items), Leorio (Travel & Faust), Shutdown + Eraserhead Kombi sowie Sasuke (Enton).",
+    ],
+  },
+  {
+    version: "0.3.1",
+    title: "Fair-Play Zuschauer-Modus",
+    tag: "Feature",
+    changes: [
+      "Räumen im Online- und LAN-Modus direkt als Zuschauer beitreten.",
+      "Fair-Play-Standard: Hände, Decks und geheime Karten-Auswahlen bleiben verdeckt; Spieler können ihre Hand optional per Schalter („Hand: Offen“) für Zuschauer freigeben.",
+    ],
+  },
+  {
+    version: "0.3.0",
+    title: "Lokale Decks, LAN-Multiplayer, Sounds & Regel-Pakete A–C",
+    tag: "Großes Update",
+    changes: [
+      "Lokale Deck-Speicherung (decks.json) in der Windows PC-App + integrierter LAN-Host & Beitritt im eigenen WLAN/LAN.",
+      "Prozedurale Soundeffekte für Ziehen, Beschwören, Angriffe, Kette, LP-Verlust, Würfel/Münzen und Sieg/Niederlage inkl. Lautstärke- & Stumm-Regler.",
+      "Aufgeräumte Arena: Seiten-Command-Dock, manuelles Kartenziehen in der Draw-Phase, Auto-Pass, Drag & Drop für Handkarten und Hotseat-Auto-Skip leerer Reaktionsfenster.",
+      "Regel-Pakete A, B & C: automatische Rundentimer, Equip-Regeln (Chelsea/Mei), AOE 1–3, Auswahl-Modals, Semikolon-Kosten, Deck-/Friedhof-Suchen und Boss-Karten (Akatsuki, Star Dress, Chrollo, Geass, Hidan, Uravity, Momobami, Kyte).",
+      "Integriertes Regelwerk mit Spielfeld-Diagramm, Timing-Guide, Glossar & Banlist direkt in Lobby, Deckbuilder und Arena.",
+    ],
+  },
+  {
+    version: "0.2.0",
+    title: "Auto-Update PC-App & Live-Versionierung",
+    tag: "Update",
+    changes: [
+      "Live-Update-Shell für die Windows `.exe` (lädt neue Online-Versionen automatisch von Cloudflare ohne neuen Download).",
+      "„Nach Updates suchen“-Button in der Lobby, `/api/version` Endpunkt und automatischer GitHub-Release-Build.",
+    ],
+  },
+  {
+    version: "0.1.0",
+    title: "Initial Release – Anime TCG Arena",
+    tag: "Release",
+    changes: [
+      "Online-Multiplayer über Cloudflare Workers & Durable Objects sowie lokaler Solo-/Hotseat-Modus.",
+      "Private Konten (Benutzername + Passwort/PIN) mit Cloud-Deckspeicher, Deckbuilder mit Filtern & Banlist-Prüfung.",
+      "Grundregeln (Mulligan, 2 Attribute, Gratis- & 60-HP-Beschwörung, LIFO-Reaktionskette, Status-Effekte) & erste Windows-`.exe`.",
+    ],
+  },
+];
