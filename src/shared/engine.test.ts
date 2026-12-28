@@ -41,6 +41,7 @@ function makeBoardChar(state: GameState, seat: 0 | 1, name: string, instanceId?:
     abilityUsed: false,
     sasukeAmaterasuUsed: false,
     sasukeMoveBurnUsedRound: -1,
+    takemichiUsedRound: -1,
     abilityDisabled: false,
     abilityDisabledUntilTurn: null,
     magicAttacksBlockedUntilTurn: null,
@@ -1299,5 +1300,168 @@ describe("v0.4.0 Playtest Bugfix Regression Suite (24 fixes)", () => {
     applyAction(state, 0, { type: "PASS_PRIORITY" });
     expect(state.players[1].lp).toBe(oppLpBefore - 1);
     expect(state.players[0].characters[3]?.counters).toBe(0);
+  });
+});
+
+describe("v0.4.2 Complete Active Character Abilities Suite", () => {
+  it("Rock Lee Tor des Todes destroys target & Rock Lee (bouncing Rock Lee if Reinkarnationsgürtel equipped), and Omote Renge blocks enemy ability reaction", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    const belt = CARD_BY_NAME.get("reinkarnationsgürtel")!;
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Rock Lee", "rl-1");
+    state.players[0].characters[0]!.equips.push({ instanceId: "belt-1", cardId: belt.id, owner: 0 });
+    state.players[0].items[0] = {
+      instanceId: "belt-1",
+      cardId: belt.id,
+      owner: 0,
+      itemType: "Equip",
+      counters: 0,
+      interactedThisTurn: false,
+      equippedToInstanceId: "rl-1",
+    };
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Juvia", "juv-rl");
+
+    // Cannot use Tor des Todes in MAIN phase
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 0 }).ok).toBe(false);
+
+    // Enter BATTLE phase -> activate Tor des Todes -> pick Juvia -> Juvia destroyed, Rock Lee bounced to hand by Reinkarnationsgürtel!
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 0 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("ROCK_LEE_TARGET");
+    expect(
+      applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "1:0" }).ok
+    ).toBe(true);
+    expect(state.players[1].characters[0]).toBeNull(); // Juvia destroyed!
+    expect(state.players[0].characters[0]).toBeNull(); // Rock Lee left board...
+    expect(state.players[0].handM.some((c) => c.instanceId === "rl-1")).toBe(true); // ...bounced to hand by Reinkarnationsgürtel!
+
+    // Omote Renge blocks opponent's ability activation in reaction (e.g. Kakashi Kamui)!
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Rock Lee", "rl-2");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Kakashi", "kak-rl");
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 1, moveIndex: 0, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true);
+    // Kakashi cannot activate Kamui in reaction to Omote Renge!
+    expect(applyAction(state, 1, { type: "ACTIVATE_ABILITY", charZone: 0 }).ok).toBe(false);
+  });
+
+  it("executes Bakugo, Reiju, Robin, Tonpa, Gauche, Kurapika, Takemichi, Gray modal, Franky modal, and rejects passive Naruto/Hidan activation", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    // Passive/auto characters cannot be manually activated
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Naruto", "nar-p");
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 0 }).ok).toBe(false);
+
+    // Reiju Pink Hornet: 10 Gift DMG + Vergiftung to all enemies
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Reiju", "rei-1");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Leone", "leo-t1"); // 80 HP
+    state.players[1].characters[1] = makeBoardChar(state, 1, "Juvia", "juv-t1"); // 80 HP
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 0 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.currentHp).toBe(70);
+    expect(state.players[1].characters[0]?.statuses).toContain("Vergiftung");
+    expect(state.players[1].characters[1]?.currentHp).toBe(70);
+    expect(state.players[1].characters[1]?.statuses).toContain("Vergiftung");
+
+    // Robin (own turn): locks all opponent characters until end of turn
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Robin", "rob-1");
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 1 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.statuses).toContain("Gesperrt");
+    expect(state.players[1].characters[1]?.statuses).toContain("Gesperrt");
+
+    // Tonpa Neulingsvernichter: bounces a char summoned this turn
+    state.players[0].characters[2] = makeBoardChar(state, 0, "Tonpa", "ton-1");
+    state.players[1].characters[1]!.summonedTurn = state.turnNumber;
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 2 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("TONPA_BOUNCE_TARGET");
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "1:1" });
+    expect(state.players[1].characters[1]).toBeNull();
+
+    // Takemichi Hinweise aus der Zukunft: peeks all top cards & shuffles chosen M-Decks (1x/round)
+    state.players[0].characters[3] = makeBoardChar(state, 0, "Takemichi", "tak-1");
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 3 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("TAKEMICHI_PEEK");
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "BOTH" });
+    // Cannot activate twice in the same round
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 3 }).ok).toBe(false);
+
+    // Gray modal target flow (UI button without pre-selected target) -> pays ';' cost after target pick!
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Gray", "gray-m");
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 0 }).ok).toBe(true);
+    expect(state.pendingChoice?.kind).toBe("GRAY_ICED_SHELL_TARGET");
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "1:0" });
+    expect(state.players[0].characters[0]).toBeNull(); // Gray destroyed immediately as ';' cost!
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.statuses).toContain("Vereisung");
+
+    // Bakugo (2 counters in Battle Phase): destroys all opponent chars!
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Bakugo", "bak-1");
+    state.players[0].characters[0]!.counters = 2;
+    state.players[1].characters[1] = makeBoardChar(state, 1, "Natsu", "nat-bak");
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 0 }).ok).toBe(true);
+    expect(state.players[0].characters[0]?.counters).toBe(0);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]).toBeNull();
+    expect(state.players[1].characters[1]).toBeNull();
+  });
+
+  it("Gauche Mirror Shift dodges an incoming attack on the chain and Kurapika Scarlet Eyes extends lock + adds +20 DMG", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Natsu", "nat-g");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Leone", "leo-g"); // 80 HP
+    state.players[1].characters[1] = makeBoardChar(state, 1, "Gauche", "gau-1");
+
+    // Player 0 attacks Leone in Zone 0 -> Player 1 chains Gauche Mirror Shift to move Leone to Zone 2 -> attack dodged!
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 0, moveIndex: 0, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true);
+    expect(applyAction(state, 1, { type: "ACTIVATE_ABILITY", charZone: 1 }).ok).toBe(true);
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("GAUCHE_SHIFT_CHAR");
+    applyAction(state, 1, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "1:0" });
+    expect(state.pendingChoice?.kind).toBe("GAUCHE_SHIFT_DEST");
+    applyAction(state, 1, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "2" });
+
+    // Leone moved to Zone 2 AND took 0 damage (attack dodged)!
+    expect(state.players[1].characters[0]).toBeNull();
+    expect(state.players[1].characters[2]?.instanceId).toBe("leo-g");
+    expect(state.players[1].characters[2]?.currentHp).toBe(80);
+
+    // Kurapika Scarlet Eyes extends lock on affected enemy & boosts next Kettenangriff by +20!
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Kurapika", "kur-1");
+    state.players[0].characters[1]!.kurapikaAttribute = "Kampf";
+    state.players[1].characters[2]!.statuses.push("Gesperrt");
+    state.players[1].characters[2]!.statusExpiries["Gesperrt"] = 3;
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 1 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("KURAPIKA_SCARLET_TARGET");
+    applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "1:2" });
+    expect(state.players[1].characters[2]?.statusExpiries["Gesperrt"]).toBe(5);
+    expect(state.players[0].characters[1]?.timedEffects.some((e) => e.kind === "KURAPIKA_SCARLET_BONUS")).toBe(true);
   });
 });

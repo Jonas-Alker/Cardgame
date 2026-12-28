@@ -163,6 +163,8 @@ export type TimedEffectKind =
   | "DEKU_FULL_COWL"
   | "NEST_SHIELD"
   | "BLOCK_FIRST_MAGIC"
+  | "ROBIN_DODGE"
+  | "KURAPIKA_SCARLET_BONUS"
   | "PROTECT_AOE1"
   | "PROTECT_ITEMS"
   | "SCHLACHTRUF"
@@ -229,6 +231,7 @@ export interface BoardCharacter {
   cannotPayHp: boolean;
   sasukeAmaterasuUsed: boolean;
   sasukeMoveBurnUsedRound: number;
+  takemichiUsedRound: number;
   abilityUsed: boolean;
   abilityDisabled: boolean;
   abilityDisabledUntilTurn: number | null;
@@ -397,7 +400,15 @@ export interface PendingChoice {
     | "SASUKE_ENTON_MODE"
     | "SASUKE_AMATERASU_TARGET"
     | "SASUKE_MOVE_BURN_SRC"
-    | "SASUKE_MOVE_BURN_DST";
+    | "SASUKE_MOVE_BURN_DST"
+    | "ROCK_LEE_TARGET"
+    | "TONPA_BOUNCE_TARGET"
+    | "GAUCHE_SHIFT_CHAR"
+    | "GAUCHE_SHIFT_DEST"
+    | "KURAPIKA_SCARLET_TARGET"
+    | "TAKEMICHI_PEEK"
+    | "GRAY_ICED_SHELL_TARGET"
+    | "FRANKY_BOUNCE_TARGET";
   options: ChoiceOption[];
   allowTextInput?: boolean;
   context?: Record<string, unknown>;

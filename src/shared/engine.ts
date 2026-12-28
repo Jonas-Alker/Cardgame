@@ -109,6 +109,21 @@ function createEmptyPlayer(seat: PlayerSeat, name: string): PlayerState {
   };
 }
 
+const PASSIVE_OR_AUTO_ABILITY_NAMES = new Set([
+  "Akame",
+  "Mei Hatsume",
+  "Naruto",
+  "Hidan",
+  "Luffy",
+  "Gon",
+]);
+
+export function isCharacterAbilityManuallyActivatable(card: CharacterCard): boolean {
+  if (card.name === "Sasuke") return true;
+  if (card.ability.likelyPassive) return false;
+  return !PASSIVE_OR_AUTO_ABILITY_NAMES.has(card.name);
+}
+
 function createBoardCharacter(inst: CardInstance, turnNumber: number, note = ""): BoardCharacter {
   const charCard = getCharacterCard(inst.cardId)!;
   const startCounters = charCard.name === "Naruto" ? 1 : charCard.name === "Franky" ? 3 : 0;
@@ -145,6 +160,7 @@ function createBoardCharacter(inst: CardInstance, turnNumber: number, note = "")
     cannotPayHp: false,
     sasukeAmaterasuUsed: false,
     sasukeMoveBurnUsedRound: -1,
+    takemichiUsedRound: -1,
     abilityUsed: false,
     abilityDisabled: false,
     abilityDisabledUntilTurn: null,
@@ -2140,6 +2156,16 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
   baseDmg += 20 * char.timedEffects.filter((e) => e.kind === "DEKU_FULL_COWL").length;
   baseDmg += 10 * char.timedEffects.filter((e) => e.kind === "SCHLACHTRUF").length;
 
+  // Kurapika Scarlet Eyes: +20 DMG on next Kettenangriff
+  if (card.name === "Kurapika" && move.name.toLowerCase().includes("kettenangriff")) {
+    const scIdx = char.timedEffects.findIndex((e) => e.kind === "KURAPIKA_SCARLET_BONUS");
+    if (scIdx !== -1) {
+      char.timedEffects.splice(scIdx, 1);
+      baseDmg += 20;
+      addLog(state, link.seat, `🔴 Scarlet Eyes: Kettenangriff macht +20 Bonusschaden!`, "combat");
+    }
+  }
+
   // Spuren der Schlacht bonus
   if (hasActivePerma(state, link.seat, "Spuren der Schlacht")) {
     const myGraveChars = attackerPlayer.graveyard.filter((g) => getCharacterCard(g.cardId)).length;
@@ -2246,6 +2272,14 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
     // Shoto Eiswand protects from Flächenschaden 1 splash
     if (t.isAoeSplash && move.aoeLevel === 1 && tChar.timedEffects.some((e) => e.kind === "PROTECT_AOE1")) {
       addLog(state, t.seat, `Eiswand schützt ${getCard(tChar.cardId).name} vor Flächenschaden 1!`, "combat");
+      continue;
+    }
+
+    // Robin defensive ability: next attack on Robin causes neither damage nor effects
+    const robinDodgeIdx = tChar.timedEffects.findIndex((e) => e.kind === "ROBIN_DODGE");
+    if (robinDodgeIdx !== -1) {
+      tChar.timedEffects.splice(robinDodgeIdx, 1);
+      addLog(state, t.seat, `🌸 Robin weicht dem Angriff vollständig aus (kein Schaden & keine Effekte)!`, "combat");
       continue;
     }
 
@@ -3084,11 +3118,252 @@ function resolveChain(state: GameState, rng: RngFn) {
           if (ally) ally.timedEffects.push({ kind: "BLOCK_FIRST_MAGIC", expiresAfterTurn: state.turnNumber + 1, value: 0 });
         }
         addLog(state, link.seat, `Schwarzer Mond: Yami und Nachbarn geschützt gegen Magie für 1 Runde!`, "action");
-      } else if (char && card?.name === "Franky" && link.targetSeat !== undefined && typeof link.targetZone === "number") {
-        if (char.counters > 0) {
-          char.counters -= 1;
-          bounceCharacter(state, link.targetSeat, link.targetZone);
+      } else if (char && card?.name === "Franky") {
+        if (link.targetSeat !== undefined && typeof link.targetZone === "number") {
+          if (state.players[link.targetSeat].characters[link.targetZone]) {
+            bounceCharacter(state, link.targetSeat, link.targetZone);
+            addLog(state, link.seat, `💨 Coup de Vent: Gegnerischer Charakter wurde auf die Hand zurückgeschickt!`, "action");
+          }
+        } else {
+          const oppS = otherSeat(link.seat);
+          const oppTargets: ChoiceOption[] = [];
+          state.players[oppS].characters.forEach((ec, ez) => {
+            if (ec && !ec.statuses.includes("Unberührt")) {
+              oppTargets.push({
+                id: `${oppS}:${ez}`,
+                label: `Zone ${ez + 1}: ${getCard(ec.cardId).name}`,
+                description: `${ec.currentHp}/${ec.maxHp} HP`,
+                cardId: ec.cardId,
+              });
+            }
+          });
+          if (oppTargets.length === 0) {
+            addLog(state, link.seat, `Coup de Vent: Kein wählbarer gegnerischer Charakter auf dem Feld.`, "info");
+          } else {
+            setChoice(state, {
+              seat: link.seat,
+              title: "💨 Franky: Coup de Vent",
+              subtitle: "Wähle einen gegnerischen Charakter zum Bouncen (zurück auf die Hand):",
+              cardId: card.id,
+              kind: "FRANKY_BOUNCE_TARGET",
+              options: oppTargets,
+            });
+          }
         }
+      } else if (char && card?.name === "Rock Lee") {
+        const oppS = otherSeat(link.seat);
+        const oppTargets: ChoiceOption[] = [];
+        state.players[oppS].characters.forEach((ec, ez) => {
+          if (ec && !ec.statuses.includes("Unberührt")) {
+            oppTargets.push({
+              id: `${oppS}:${ez}`,
+              label: `Zone ${ez + 1}: ${getCard(ec.cardId).name}`,
+              description: `${ec.currentHp}/${ec.maxHp} HP`,
+              cardId: ec.cardId,
+            });
+          }
+        });
+        if (oppTargets.length === 0) {
+          addLog(state, link.seat, `Tor des Todes: Kein wählbarer gegnerischer Charakter auf dem Feld.`, "info");
+        } else {
+          setChoice(state, {
+            seat: link.seat,
+            title: "💀 Rock Lee: Tor des Todes",
+            subtitle: "Wähle einen gegnerischen Charakter – Rock Lee und dieses Ziel werden zerstört:",
+            cardId: card.id,
+            kind: "ROCK_LEE_TARGET",
+            options: oppTargets,
+            context: { charZone: link.charZone },
+          });
+        }
+      } else if (char && card?.name === "Bakugo") {
+        const oppS = otherSeat(link.seat);
+        let destroyed = 0;
+        for (let z = 0; z < 4; z++) {
+          const ec = state.players[oppS].characters[z];
+          if (ec && !ec.statuses.includes("Unberührt")) {
+            if (destroyCharacter(state, oppS, z, "Bakugo (2 Zähler Explosion)", rng)) destroyed++;
+          }
+        }
+        addLog(
+          state,
+          link.seat,
+          `💥 Bakugo entfesselt seine Explosion und zerstört ${destroyed} gegnerische(n) Charakter(e)!`,
+          "combat"
+        );
+      } else if (char && card?.name === "Reiju") {
+        const oppS = otherSeat(link.seat);
+        let hits = 0;
+        for (let z = 0; z < 4; z++) {
+          const ec = state.players[oppS].characters[z];
+          if (!ec || ec.statuses.includes("Unberührt")) continue;
+          applyDamageToCharacter(state, oppS, z, 10, "Gift", false, rng, true);
+          if (state.players[oppS].characters[z]) {
+            applyStatusToCharacter(state, state.players[oppS].characters[z]!, "Vergiftung");
+          }
+          hits++;
+        }
+        addLog(
+          state,
+          link.seat,
+          `🦋 Pink Hornet trifft ${hits} Gegner für 10 Giftschaden und vergiftet sie!`,
+          "combat"
+        );
+      } else if (char && card?.name === "Robin") {
+        if (link.seat === state.activeSeat) {
+          const oppS = otherSeat(link.seat);
+          let locked = 0;
+          for (let z = 0; z < 4; z++) {
+            const ec = state.players[oppS].characters[z];
+            if (ec && !ec.statuses.includes("Unberührt")) {
+              applyStatusToCharacter(state, ec, "Gesperrt", { expiresAfterTurn: state.turnNumber });
+              locked++;
+            }
+          }
+          addLog(
+            state,
+            link.seat,
+            `🌸 Robin sperrt ${locked} gegnerische(n) Charakter(e) bis zum Ende des Zuges!`,
+            "action"
+          );
+        } else {
+          const incomingToRobin = [...state.chain]
+            .reverse()
+            .find(
+              (l) =>
+                l.sourceKind === "move" &&
+                l.targetSeat === link.seat &&
+                l.targetZone === link.charZone &&
+                !l.negated &&
+                !l.destroyed
+            );
+          if (incomingToRobin) {
+            incomingToRobin.negated = true;
+            addLog(
+              state,
+              link.seat,
+              `🌸 Robin annulliert den Angriff "${incomingToRobin.label}" (kein Schaden & keine Effekte)!`,
+              "chain"
+            );
+          } else {
+            char.timedEffects.push({ kind: "ROBIN_DODGE", expiresAfterTurn: state.turnNumber + 1 });
+            addLog(
+              state,
+              link.seat,
+              `🌸 Robin ist geschützt: Der nächste Angriff auf sie verursacht keinen Schaden und keine Effekte!`,
+              "action"
+            );
+          }
+        }
+      } else if (char && card?.name === "Tonpa") {
+        const candidates: ChoiceOption[] = [];
+        for (const s of [otherSeat(link.seat), link.seat] as PlayerSeat[]) {
+          state.players[s].characters.forEach((c, z) => {
+            if (c && c.summonedTurn === state.turnNumber && !c.statuses.includes("Unberührt")) {
+              candidates.push({
+                id: `${s}:${z}`,
+                label: `${state.players[s].name} Z${z + 1}: ${getCard(c.cardId).name}`,
+                description: `Diesen Zug beschworen (${c.currentHp}/${c.maxHp} HP)`,
+                cardId: c.cardId,
+              });
+            }
+          });
+        }
+        if (candidates.length === 0) {
+          addLog(state, link.seat, `Neulingsvernichter: Kein in diesem Zug ausgespielter Charakter auf dem Feld.`, "info");
+        } else {
+          setChoice(state, {
+            seat: link.seat,
+            title: "🧃 Tonpa: Neulingsvernichter",
+            subtitle: "Wähle einen in diesem Zug ausgespielten Charakter zum Zurückschicken auf die Hand:",
+            cardId: card.id,
+            kind: "TONPA_BOUNCE_TARGET",
+            options: candidates,
+          });
+        }
+      } else if (char && card?.name === "Gauche") {
+        const targets: ChoiceOption[] = [];
+        for (const s of [link.seat, otherSeat(link.seat)] as PlayerSeat[]) {
+          state.players[s].characters.forEach((c, z) => {
+            if (c && !c.statuses.includes("Unberührt")) {
+              targets.push({
+                id: `${s}:${z}`,
+                label: `${state.players[s].name} Z${z + 1}: ${getCard(c.cardId).name}`,
+                description: `${c.currentHp}/${c.maxHp} HP`,
+                cardId: c.cardId,
+              });
+            }
+          });
+        }
+        if (targets.length === 0) {
+          addLog(state, link.seat, `Mirror Shift: Kein wählbarer Charakter auf dem Feld.`, "info");
+        } else {
+          setChoice(state, {
+            seat: link.seat,
+            title: "🪞 Gauche: Mirror Shift",
+            subtitle: "Wähle einen Charakter, der in eine andere Zone verschoben wird (weicht laufendem Angriff aus):",
+            cardId: card.id,
+            kind: "GAUCHE_SHIFT_CHAR",
+            options: targets,
+          });
+        }
+      } else if (char && card?.name === "Kurapika") {
+        char.timedEffects.push({ kind: "KURAPIKA_SCARLET_BONUS", expiresAfterTurn: 99999 });
+        const oppS = otherSeat(link.seat);
+        const affected: ChoiceOption[] = [];
+        state.players[oppS].characters.forEach((ec, ez) => {
+          if (!ec || ec.statuses.includes("Unberührt")) return;
+          const matchesKurapika =
+            ec.statuses.includes("Gesperrt") &&
+            (ec.lockedByInstanceId === char.instanceId ||
+              (char.kurapikaAttribute !== null && getEffectiveAttributes(ec).includes(char.kurapikaAttribute)));
+          if (matchesKurapika) {
+            affected.push({
+              id: `${oppS}:${ez}`,
+              label: `Zone ${ez + 1}: ${getCard(ec.cardId).name}`,
+              description: "Sperre um 1 weitere Runde verlängern",
+              cardId: ec.cardId,
+            });
+          }
+        });
+        if (affected.length > 0) {
+          setChoice(state, {
+            seat: link.seat,
+            title: "🔴 Kurapika: Scarlet Eyes",
+            subtitle: "Wähle einen von Schwur & Vertrag gesperrten Charakter (+1 Runde Sperre; nächster Kettenangriff +20 DMG):",
+            cardId: card.id,
+            kind: "KURAPIKA_SCARLET_TARGET",
+            options: affected,
+          });
+        } else {
+          addLog(
+            state,
+            link.seat,
+            `🔴 Scarlet Eyes: Nächster Kettenangriff macht +20 Schaden! (Kein gesperrtes Ziel für Sperr-Verlängerung)`,
+            "action"
+          );
+        }
+      } else if (char && card?.name === "Takemichi") {
+        const oppS = otherSeat(link.seat);
+        const meP = state.players[link.seat];
+        const oppP = state.players[oppS];
+        const topMyM = meP.mainDeck[0] ? getCard(meP.mainDeck[0].cardId).name : "(leer)";
+        const topMyA = meP.equipDeck[0] ? getCard(meP.equipDeck[0].cardId).name : "(leer)";
+        const topOppM = oppP.mainDeck[0] ? getCard(oppP.mainDeck[0].cardId).name : "(leer)";
+        const topOppA = oppP.equipDeck[0] ? getCard(oppP.equipDeck[0].cardId).name : "(leer)";
+        setChoice(state, {
+          seat: link.seat,
+          title: "🔮 Takemichi: Hinweise aus der Zukunft",
+          subtitle: `Oberste Karten — Dein M: „${topMyM}“ | Dein A: „${topMyA}“ | Gegner M: „${topOppM}“ | Gegner A: „${topOppA}“. Welche Main-Decks mischen?`,
+          cardId: card.id,
+          kind: "TAKEMICHI_PEEK",
+          options: [
+            { id: "NONE", label: "✓ Kein M-Deck mischen", description: "Alle obersten Karten bleiben liegen" },
+            { id: "OWN", label: "🔀 Eigenes M-Deck mischen", description: `Mischt dein M-Deck (oben war: ${topMyM})` },
+            { id: "OPP", label: "🔀 Gegnerisches M-Deck mischen", description: `Mischt ${oppP.name}s M-Deck (oben war: ${topOppM})` },
+            { id: "BOTH", label: "🔀 Beide M-Decks mischen", description: "Mischt sowohl dein als auch das gegnerische M-Deck" },
+          ],
+        });
       } else if (char && card?.name === "Sanji") {
         for (let z = 0; z < 4; z++) {
           const ally = state.players[link.seat].characters[z];
@@ -4277,18 +4552,35 @@ function applyActionCore(
       const char = player.characters[action.charZone];
       if (!char) return { ok: false, error: "Kein Charakter in dieser Zone." };
       const card = getCharacterCard(char.cardId)!;
-      if (card.ability.likelyPassive && card.name !== "Sasuke") {
-        return { ok: false, error: `"${card.ability.name}" ist eine passive Fähigkeit und kann nicht manuell aktiviert werden.` };
+      if (!isCharacterAbilityManuallyActivatable(card)) {
+        return { ok: false, error: `"${card.ability.name}" ist eine passive/automatische Fähigkeit und kann nicht manuell aktiviert werden.` };
+      }
+      // Rock Lee Omote Renge: opponent cannot activate ability in reaction!
+      if (
+        state.chain.some(
+          (l) =>
+            l.sourceKind === "move" &&
+            l.seat !== seat &&
+            l.cardName === "Rock Lee" &&
+            l.label.includes("Omote Renge") &&
+            !l.negated &&
+            !l.destroyed
+        )
+      ) {
+        return { ok: false, error: "Omote Renge aktiv: Du kannst deine Fähigkeit nicht als Reaktion auf diesen Angriff nutzen!" };
       }
       const currentRound = Math.ceil(Math.max(1, state.turnNumber) / 2);
       const sasukeCanUse =
         card.name === "Sasuke" &&
         (!char.sasukeAmaterasuUsed || char.sasukeMoveBurnUsedRound !== currentRound);
+      const takemichiCanUse = card.name === "Takemichi" && char.takemichiUsedRound !== currentRound;
+      const frankyCanUse = card.name === "Franky" && char.counters > 0;
+      const bakugoCanUse = card.name === "Bakugo" && char.counters >= 2;
       const chrolloExtraSlot =
         card.name === "Chrollo" &&
         char.equips.some((e) => getCard(e.cardId).name === "Lesezeichen") &&
         char.extraMoves.length < 2;
-      if (char.abilityUsed && !chrolloExtraSlot && !sasukeCanUse) {
+      if (char.abilityUsed && !chrolloExtraSlot && !sasukeCanUse && !takemichiCanUse && !frankyCanUse && !bakugoCanUse) {
         return { ok: false, error: "Aktive Fähigkeit wurde bereits einmal verbraucht." };
       }
       if (isAbilityPassiveDisabled(state, char)) {
@@ -4302,12 +4594,45 @@ function applyActionCore(
         return { ok: false, error: "Charakter ist vereist, schläft oder gesperrt." };
       }
 
-      // Benötigt / Ungenutzt checks for abilities
+      // Benötigt / Ungenutzt / Timing checks for abilities
       if (card.name === "Hisoka" && char.equips.length > 0) {
         return { ok: false, error: "Bungee Gum erfordert, dass Hisoka aktuell kein Equip-Item trägt." };
       }
       if (card.name === "Yuno" && !char.equips.some((e) => getCard(e.cardId).name === "Bell")) {
         return { ok: false, error: "Spirit Dive benötigt ausgerüstete 'Bell'." };
+      }
+      if (card.name === "Rock Lee") {
+        if (state.phase !== "BATTLE" || seat !== state.activeSeat) {
+          return { ok: false, error: "Tor des Todes kann nur in deiner eigenen Battle-Phase (statt einem Angriff) genutzt werden." };
+        }
+        if (char.movedThisTurn || char.movesUsedThisTurn > 0) {
+          return { ok: false, error: "Tor des Todes ersetzt Rock Lees Angriff – er hat diesen Zug bereits einen Move genutzt." };
+        }
+        if (!opponent.characters.some((c) => c !== null && !c.statuses.includes("Unberührt"))) {
+          return { ok: false, error: "Tor des Todes benötigt einen gegnerischen Charakter als Ziel." };
+        }
+      }
+      if (card.name === "Bakugo") {
+        if (state.phase !== "BATTLE" || seat !== state.activeSeat) {
+          return { ok: false, error: "Bakugos Explosion kann nur in deiner eigenen Battle-Phase (statt eines Moves) genutzt werden." };
+        }
+        if (char.movedThisTurn || char.movesUsedThisTurn > 0) {
+          return { ok: false, error: "Bakugo hat in dieser Battle-Phase bereits einen Move genutzt." };
+        }
+        if (char.counters < 2) {
+          return { ok: false, error: `Bakugo benötigt 2 Zähler (aktuell: ${char.counters}/2).` };
+        }
+      }
+      if (card.name === "Tonpa") {
+        const hasFreshChar = state.players.some((p) =>
+          p.characters.some((c) => c !== null && c.summonedTurn === state.turnNumber && !c.statuses.includes("Unberührt"))
+        );
+        if (!hasFreshChar) {
+          return { ok: false, error: "Neulingsvernichter: Es wurde in diesem Zug kein Charakter ausgespielt." };
+        }
+      }
+      if (card.name === "Takemichi" && char.takemichiUsedRound === currentRound) {
+        return { ok: false, error: "Hinweise aus der Zukunft wurde diese Runde bereits genutzt." };
       }
       if (card.name === "Franky") {
         if (char.interactedThisTurn) {
@@ -4315,6 +4640,9 @@ function applyActionCore(
         }
         if (char.counters <= 0) {
           return { ok: false, error: "Franky hat keine Zähler mehr für Coup de Vent." };
+        }
+        if (!opponent.characters.some((c) => c !== null && !c.statuses.includes("Unberührt"))) {
+          return { ok: false, error: "Coup de Vent benötigt einen gegnerischen Charakter zum Bouncen." };
         }
       }
       if (card.name === "Lucy") {
@@ -4345,14 +4673,54 @@ function applyActionCore(
         return { ok: true };
       }
 
-      // Gray Iced Shell: ';' cost -> destroy Gray IMMEDIATELY before opponent reacts!
+      // Gray Iced Shell: if no target pre-selected (UI button), pick target FIRST, then pay ';' cost!
       if (card.name === "Gray") {
+        if (action.targetSeat === undefined || typeof action.targetZone !== "number") {
+          const oppTargets: ChoiceOption[] = [];
+          opponent.characters.forEach((ec, ez) => {
+            if (ec && !ec.statuses.includes("Unberührt")) {
+              oppTargets.push({
+                id: `${oppSeat}:${ez}`,
+                label: `Zone ${ez + 1}: ${getCard(ec.cardId).name}`,
+                description: `${ec.currentHp}/${ec.maxHp} HP → Unheilbare Vereisung`,
+                cardId: ec.cardId,
+              });
+            }
+          });
+          if (oppTargets.length === 0) {
+            return { ok: false, error: "Iced Shell benötigt einen gegnerischen Charakter als Ziel." };
+          }
+          setChoice(state, {
+            seat,
+            title: "❄️ Gray: Iced Shell (Ziel wählen)",
+            subtitle: "Gray wird als Kosten sofort zerstört – wähle den gegnerischen Charakter für unheilbare Vereisung:",
+            cardId: card.id,
+            kind: "GRAY_ICED_SHELL_TARGET",
+            options: oppTargets,
+            context: { charZone: action.charZone },
+          });
+          return { ok: true };
+        }
         char.abilityUsed = true;
         char.interactedThisTurn = true;
         player.interactedAnyThisTurn = true;
         destroyCharacter(state, seat, action.charZone, "Iced Shell (; Kosten)", rng, true);
       } else {
-        if (card.name !== "Sasuke") char.abilityUsed = true;
+        if (card.name === "Franky") {
+          char.counters = Math.max(0, char.counters - 1);
+        } else if (card.name === "Bakugo") {
+          char.counters = Math.max(0, char.counters - 2);
+          char.movedThisTurn = true;
+          char.movesUsedThisTurn += 1;
+        } else if (card.name === "Rock Lee") {
+          char.abilityUsed = true;
+          char.movedThisTurn = true;
+          char.movesUsedThisTurn += 1;
+        } else if (card.name === "Takemichi") {
+          char.takemichiUsedRound = currentRound;
+        } else if (card.name !== "Sasuke") {
+          char.abilityUsed = true;
+        }
         char.interactedThisTurn = true;
         player.interactedAnyThisTurn = true;
       }
@@ -5821,6 +6189,189 @@ function applyActionCore(
             );
           }
           finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "ROCK_LEE_TARGET": {
+          const charZone = Number(ctx.charZone);
+          const [ts, tz] = action.optionId.split(":").map(Number) as [PlayerSeat, number];
+          const target = state.players[ts]?.characters[tz];
+          if (target) {
+            const targetName = getCard(target.cardId).name;
+            destroyCharacter(state, ts, tz, "Rock Lee: Tor des Todes", rng);
+            addLog(state, seat, `💀 Tor des Todes zerstört ${targetName}!`, "combat");
+          }
+          if (player.characters[charZone]) {
+            destroyCharacter(state, seat, charZone, "Rock Lee: Tor des Todes", rng);
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "FRANKY_BOUNCE_TARGET": {
+          const [ts, tz] = action.optionId.split(":").map(Number) as [PlayerSeat, number];
+          const target = state.players[ts]?.characters[tz];
+          if (target) {
+            const tName = getCard(target.cardId).name;
+            bounceCharacter(state, ts, tz);
+            addLog(state, seat, `💨 Coup de Vent schickt ${tName} zurück auf die Hand!`, "action");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "TONPA_BOUNCE_TARGET": {
+          const [ts, tz] = action.optionId.split(":").map(Number) as [PlayerSeat, number];
+          const target = state.players[ts]?.characters[tz];
+          if (target) {
+            const tName = getCard(target.cardId).name;
+            bounceCharacter(state, ts, tz);
+            addLog(state, seat, `🧃 Neulingsvernichter schickt ${tName} zurück auf die Hand!`, "action");
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "GAUCHE_SHIFT_CHAR": {
+          const [ts, tz] = action.optionId.split(":").map(Number) as [PlayerSeat, number];
+          const destOpts: ChoiceOption[] = [];
+          for (let dz = 0; dz < 4; dz++) {
+            if (dz === tz) continue;
+            const occ = state.players[ts].characters[dz];
+            destOpts.push({
+              id: String(dz),
+              label: `Zone ${dz + 1}${occ ? ` (Tausch mit ${getCard(occ.cardId).name})` : " (frei)"}`,
+              cardId: occ?.cardId,
+            });
+          }
+          setChoice(state, {
+            seat,
+            title: "🪞 Mirror Shift – Zielzone wählen",
+            subtitle: `Wähle die neue Zone auf ${state.players[ts].name}s Spielfeld:`,
+            cardId: choice.cardId,
+            kind: "GAUCHE_SHIFT_DEST",
+            options: destOpts,
+            context: { targetSeat: ts, fromZone: tz },
+          });
+          return { ok: true };
+        }
+
+        case "GAUCHE_SHIFT_DEST": {
+          const ts = Number(ctx.targetSeat) as PlayerSeat;
+          const fromZ = Number(ctx.fromZone);
+          const toZ = Number(action.optionId);
+          const arr = state.players[ts].characters;
+          const moving = arr[fromZ];
+          if (moving && toZ >= 0 && toZ < 4 && toZ !== fromZ) {
+            const swapped = arr[toZ];
+            arr[toZ] = moving;
+            arr[fromZ] = swapped;
+            // Dodge any non-unstoppable move on the chain targeting the moved character's old zone!
+            let dodged = false;
+            for (const l of state.chain) {
+              if (
+                l.sourceKind === "move" &&
+                l.targetSeat === ts &&
+                l.targetZone === fromZ &&
+                !l.negated &&
+                !l.destroyed
+              ) {
+                l.negated = true;
+                dodged = true;
+              }
+            }
+            addLog(
+              state,
+              seat,
+              `🪞 Mirror Shift verschiebt ${getCard(moving.cardId).name} von Zone ${fromZ + 1} nach Zone ${toZ + 1}${
+                dodged ? " – und weicht dem Angriff aus!" : "!"
+              }`,
+              "action"
+            );
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "KURAPIKA_SCARLET_TARGET": {
+          const [ts, tz] = action.optionId.split(":").map(Number) as [PlayerSeat, number];
+          const target = state.players[ts]?.characters[tz];
+          if (target) {
+            const curExp = target.statusExpiries["Gesperrt"] ?? state.turnNumber;
+            target.statusExpiries["Gesperrt"] = curExp + 2;
+            addLog(
+              state,
+              seat,
+              `🔴 Scarlet Eyes: Sperre auf ${getCard(target.cardId).name} um 1 Runde verlängert (bis Z${curExp + 2}) & nächster Kettenangriff +20 DMG!`,
+              "action"
+            );
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "TAKEMICHI_PEEK": {
+          const oppS = otherSeat(seat);
+          if (action.optionId === "OWN" || action.optionId === "BOTH") {
+            player.mainDeck = shuffle(player.mainDeck, rng);
+          }
+          if (action.optionId === "OPP" || action.optionId === "BOTH") {
+            state.players[oppS].mainDeck = shuffle(state.players[oppS].mainDeck, rng);
+          }
+          const summary =
+            action.optionId === "BOTH"
+              ? "beide M-Decks gemischt"
+              : action.optionId === "OWN"
+                ? "eigenes M-Deck gemischt"
+                : action.optionId === "OPP"
+                  ? "gegnerisches M-Deck gemischt"
+                  : "kein M-Deck gemischt";
+          addLog(state, seat, `🔮 Hinweise aus der Zukunft: Oberste Karten geprüft (${summary}).`, "action");
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "GRAY_ICED_SHELL_TARGET": {
+          const charZone = Number(ctx.charZone);
+          const gray = player.characters[charZone];
+          const [ts, tz] = action.optionId.split(":").map(Number) as [PlayerSeat, number];
+          if (!gray) {
+            finishChainOrAdvance(state, rng);
+            return { ok: true };
+          }
+          const grayCard = getCharacterCard(gray.cardId)!;
+          gray.abilityUsed = true;
+          gray.interactedThisTurn = true;
+          player.interactedAnyThisTurn = true;
+          const grayInstId = gray.instanceId;
+          destroyCharacter(state, seat, charZone, "Iced Shell (; Kosten)", rng, true);
+
+          state.chain.push({
+            id: nextId(state, "chain"),
+            seat,
+            sourceKind: "ability",
+            instanceId: grayInstId,
+            cardId: grayCard.id,
+            cardName: grayCard.name,
+            label: `${grayCard.name}: ${grayCard.ability.name}`,
+            description: grayCard.ability.description || grayCard.ability.raw,
+            charZone,
+            targetSeat: ts,
+            targetZone: tz,
+            negated: false,
+            destroyed: false,
+          });
+          addLog(
+            state,
+            seat,
+            `⛓️ ${player.name} bezahlt Kosten (Gray zerstört) und aktiviert "Iced Shell" auf ${
+              state.players[ts]?.characters[tz] ? getCard(state.players[ts].characters[tz]!.cardId).name : "Ziel"
+            }!`,
+            "chain"
+          );
+          state.prioritySeat = oppSeat;
+          state.lastEventLabel = `Fähigkeit: Gray – Iced Shell`;
+          state.consecutivePasses = 0;
           return { ok: true };
         }
       }

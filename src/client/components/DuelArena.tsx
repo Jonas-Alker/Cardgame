@@ -20,7 +20,12 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ALL_CARDS, getCard, getCharacterCard, getItemCard } from "../../shared/cards";
-import { canCharacterAttackDirect, getCharacterMoves, isItemQuickNow } from "../../shared/engine";
+import {
+  canCharacterAttackDirect,
+  getCharacterMoves,
+  isCharacterAbilityManuallyActivatable,
+  isItemQuickNow,
+} from "../../shared/engine";
 import {
   ALL_ATTRIBUTES,
   ALL_STATUSES,
@@ -2471,23 +2476,49 @@ export function DuelArena({
                     view.players[0].items.some((it) => it && getCard(it.cardId).name === "Shutdown") ||
                     view.players[1].items.some((it) => it && getCard(it.cardId).name === "Shutdown");
                   const currentRound = Math.ceil(view.turnNumber / 2);
+                  const isManuallyActivatable = selCard !== null && isCharacterAbilityManuallyActivatable(selCard);
                   const isSasuke = selCard?.name === "Sasuke";
                   const sasukeCanUse =
                     isSasuke &&
                     (!selectedCharObj.sasukeAmaterasuUsed ||
                       selectedCharObj.sasukeMoveBurnUsedRound !== currentRound);
+                  const takemichiCanUse =
+                    selCard?.name === "Takemichi" && selectedCharObj.takemichiUsedRound !== currentRound;
+                  const frankyCanUse =
+                    selCard?.name === "Franky" &&
+                    selectedCharObj.counters > 0 &&
+                    !selectedCharObj.interactedThisTurn;
+                  const bakugoCanUse =
+                    selCard?.name === "Bakugo" &&
+                    view.phase === "BATTLE" &&
+                    isMyTurn &&
+                    !selectedCharObj.movedThisTurn &&
+                    selectedCharObj.counters >= 2;
+                  const rockLeeCanUse =
+                    selCard?.name === "Rock Lee" &&
+                    !selectedCharObj.abilityUsed &&
+                    view.phase === "BATTLE" &&
+                    isMyTurn &&
+                    !selectedCharObj.movedThisTurn;
                   const canShowActiveAbilityBtn =
                     hasPriority &&
                     !selectedCharObj.abilityDisabled &&
                     !shutdownActive &&
-                    selCard !== null &&
+                    isManuallyActivatable &&
                     (isSasuke
                       ? sasukeCanUse
-                      : !selCard.ability.likelyPassive &&
-                        (!selectedCharObj.abilityUsed ||
-                          (selCard.name === "Chrollo" &&
-                            selectedCharObj.equips.some((e) => getCard(e.cardId).name === "Lesezeichen") &&
-                            selectedCharObj.extraMoves.length < 2)));
+                      : selCard!.name === "Takemichi"
+                        ? takemichiCanUse
+                        : selCard!.name === "Franky"
+                          ? frankyCanUse
+                          : selCard!.name === "Bakugo"
+                            ? bakugoCanUse
+                            : selCard!.name === "Rock Lee"
+                              ? rockLeeCanUse
+                              : !selectedCharObj.abilityUsed ||
+                                (selCard!.name === "Chrollo" &&
+                                  selectedCharObj.equips.some((e) => getCard(e.cardId).name === "Lesezeichen") &&
+                                  selectedCharObj.extraMoves.length < 2));
                   const SELF_TARGET_MOVES = new Set([
                     "Sekke Magnum Cannon Ball",
                     "Sekke Shooting Star",
@@ -2566,10 +2597,18 @@ export function DuelArena({
                           >
                             {isSasuke
                               ? "🔥 Enton aktivieren (Amaterasu / Verschieben)"
-                              : "⛓️ Aktive Fähigkeit zünden (1x)"}
+                              : selCard?.name === "Rock Lee"
+                                ? "💀 Tor des Todes (statt Angriff)"
+                                : selCard?.name === "Bakugo"
+                                  ? "💥 Explosion (2 Zähler → alle Gegner zerstören)"
+                                  : selCard?.name === "Franky"
+                                    ? `💨 Coup de Vent (1 Zähler, ${selectedCharObj.counters} übrig)`
+                                    : selCard?.name === "Takemichi"
+                                      ? "🔮 Hinweise aus der Zukunft (1×/Runde)"
+                                      : `⛓️ ${selCard?.ability.name || "Aktive Fähigkeit"} zünden`}
                           </button>
                         )}
-                        {shutdownActive && selCard && (!selCard.ability.likelyPassive || isSasuke) && (
+                        {shutdownActive && isManuallyActivatable && (
                           <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 px-2.5 py-1 text-[11px] text-rose-200">
                             🔇 Shutdown aktiv: Fähigkeiten können nicht aktiviert werden.
                           </div>

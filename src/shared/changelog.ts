@@ -7,6 +7,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.4.2",
+    title: "Rock Lee & alle verbleibenden aktiven Charakter-Fähigkeiten",
+    tag: "Bugfix",
+    changes: [
+      "Rock Lee („Tor des Todes“): Funktioniert jetzt vollständig in der eigenen Battle-Phase statt einem Angriff – wählt ein gegnerisches Ziel und zerstört beide (inkl. Kombo mit Reinkarnationsgürtel). Außerdem blockiert „Omote Renge“ gegnerische Fähigkeiten als Reaktion.",
+      "Alle übrigen aktiven Charakter-Fähigkeiten komplett ausprogrammiert: Bakugo (2 Zähler → alle Gegner zerstören), Reiju (Pink Hornet: 10 Gift-DMG + Vergiftung für alle Gegner), Robin (eigener Zug: alle Gegner sperren / gegnerischer Zug: nächsten Angriff komplett abwehren), Tonpa (Neulingsvernichter: diesen Zug beschworenen Charakter bouncen), Gauche (Mirror Shift: Charakter verschieben & laufendem Angriff ausweichen), Kurapika (Scarlet Eyes: Sperre +1 Runde & nächster Kettenangriff +20 DMG) und Takemichi (Hinweise aus der Zukunft: oberste Karten aller Decks prüfen & M-Decks nach Wahl mischen).",
+      "Gray („Iced Shell“) und Franky („Coup de Vent“, bis zu 3× nutzbar) öffnen jetzt beim Zünden per Button sauber ein Zielauswahl-Modal.",
+      "Rein passive/automatische Fähigkeiten (Akame, Mei Hatsume, Naruto, Hidan, Luffy, Gon) zeigen keinen falschen Aktivieren-Button mehr.",
+    ],
+  },
+  {
     version: "0.4.1",
     title: "Changelog direkt in der App",
     tag: "UI",

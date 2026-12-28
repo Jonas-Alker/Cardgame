@@ -1,5 +1,6 @@
 import { useState, type DragEvent } from "react";
 import { getCard } from "../../shared/cards";
+import { isCharacterAbilityManuallyActivatable } from "../../shared/engine";
 import type { BoardCharacter, CardDefinition } from "../../shared/types";
 import { ATTRIBUTE_STYLE, ITEM_STYLE, statusBadgeClass } from "../lib/theme";
 
@@ -63,6 +64,8 @@ export function CardTile({
   const schlachtrufEffects = boardChar?.timedEffects.filter((e) => e.kind === "SCHLACHTRUF") ?? [];
   const cowlEffects = boardChar?.timedEffects.filter((e) => e.kind === "DEKU_FULL_COWL") ?? [];
   const noAttackEffects = boardChar?.timedEffects.filter((e) => e.kind === "NO_ATTACK") ?? [];
+  const robinDodgeEffects = boardChar?.timedEffects.filter((e) => e.kind === "ROBIN_DODGE") ?? [];
+  const scarletEffects = boardChar?.timedEffects.filter((e) => e.kind === "KURAPIKA_SCARLET_BONUS") ?? [];
 
   return (
     <button
@@ -214,6 +217,16 @@ export function CardTile({
             {noAttackEffects.length > 0 && (
               <span className="rounded bg-rose-700/45 px-1 text-[8px] font-bold text-rose-100 border border-rose-400/60">
                 🚫Atk
+              </span>
+            )}
+            {robinDodgeEffects.length > 0 && (
+              <span className="rounded bg-fuchsia-600/45 px-1 text-[8px] font-bold text-fuchsia-100 border border-fuchsia-400/60">
+                🌸Ausw.
+              </span>
+            )}
+            {scarletEffects.length > 0 && (
+              <span className="rounded bg-red-600/45 px-1 text-[8px] font-bold text-red-100 border border-red-400/60">
+                🔴+20
               </span>
             )}
             {boardChar.samehadaCounters > 0 && (
@@ -369,11 +382,13 @@ export function CardDetailPanel({
                       }`
                     : card.name === "Sasuke"
                       ? "Aktiv (Enton)"
-                      : boardChar.abilityUsed
-                        ? "Verbraucht"
-                        : card.ability.likelyPassive
-                          ? "Passiv"
-                          : "Bereit (1x)"}
+                      : !isCharacterAbilityManuallyActivatable(card)
+                        ? "Passiv"
+                        : card.name === "Franky" || card.name === "Bakugo" || card.name === "Takemichi"
+                          ? "Aktiv (Mehrfach)"
+                          : boardChar.abilityUsed
+                            ? "Verbraucht"
+                            : "Bereit (1x)"}
                 </span>
               )}
             </div>
