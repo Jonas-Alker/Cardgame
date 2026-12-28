@@ -440,6 +440,7 @@ export function App() {
       ) : (
         <LobbyView
           authUser={authUser}
+          authToken={authToken}
           playerName={playerName}
           onChangePlayerName={handleChangePlayerName}
           decks={decks}

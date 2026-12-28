@@ -13,6 +13,7 @@ import {
   Server,
   Sparkles,
   Swords,
+  Upload,
   UserPlus,
   Users,
   Volume2,
@@ -22,7 +23,9 @@ import {
 import { useEffect, useState } from "react";
 import { ALL_CARDS, validateDeck } from "../../shared/cards";
 import { CHANGELOG } from "../../shared/changelog";
+import { canAccessCardUploads } from "../../shared/upload-access";
 import { APP_VERSION, GIT_SHA } from "../../shared/version";
+import { CardUploadsModal } from "./CardUploadsModal";
 import type { DeckList } from "../../shared/types";
 import {
   applyAppUpdate,
@@ -40,6 +43,7 @@ import { isSoundEnabled, playSound, setSoundEnabled } from "../lib/sound";
 
 interface LobbyViewProps {
   authUser: string | null;
+  authToken: string | null;
   playerName: string;
   onChangePlayerName: (name: string) => void;
   decks: DeckList[];
@@ -63,6 +67,7 @@ interface LobbyViewProps {
 
 export function LobbyView({
   authUser,
+  authToken,
   playerName,
   onChangePlayerName,
   decks,
@@ -96,6 +101,8 @@ export function LobbyView({
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [uploadsOpen, setUploadsOpen] = useState(false);
+  const showCardUploadBtn = !inLanMode && !!authToken && canAccessCardUploads(authUser);
 
   async function runUpdateCheck(silent = false) {
     setUpdateChecking(true);
@@ -195,6 +202,16 @@ export function LobbyView({
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                {showCardUploadBtn && (
+                  <button
+                    type="button"
+                    onClick={() => setUploadsOpen(true)}
+                    title="Karten-Artwork hochladen (Ordner, PNG, JPG, PDF)"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-600/80 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" /> Karten-Upload
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -222,6 +239,16 @@ export function LobbyView({
                 <strong className="text-amber-300">Gast-Modus:</strong> Decks werden nur lokal in diesem Browser gespeichert. Erstelle ein Konto für private Cloud-Decks!
               </div>
               <div className="flex items-center gap-2">
+                {showCardUploadBtn && (
+                  <button
+                    type="button"
+                    onClick={() => setUploadsOpen(true)}
+                    title="Karten-Artwork hochladen (Ordner, PNG, JPG, PDF)"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-600/80 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" /> Karten-Upload
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -601,6 +628,14 @@ export function LobbyView({
           )}
         </div>
       </div>
+
+      {uploadsOpen && authToken && authUser && (
+        <CardUploadsModal
+          authToken={authToken}
+          authUser={authUser}
+          onClose={() => setUploadsOpen(false)}
+        />
+      )}
 
       {/* CHANGELOG MODAL */}
       {changelogOpen && (

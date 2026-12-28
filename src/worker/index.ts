@@ -1,4 +1,12 @@
 import { CARD_CATALOG } from "../shared/cards";
+import {
+  CARD_UPLOAD_MAX_FILE_BYTES,
+  CARD_UPLOAD_MAX_TOTAL_BYTES,
+  canAccessCardUploads,
+  guessUploadMimeType,
+  isAllowedCardUploadFilename,
+  sanitizeRelativePath,
+} from "../shared/upload-access";
 import { APP_VERSION, BUILD_ID } from "../shared/version";
 import type { DeckList } from "../shared/types";
 import { GameRoom } from "./game-room";
@@ -25,15 +33,79 @@ function normalizeUsername(raw: string): { display: string; key: string } | null
   return { display, key };
 }
 
-function extractBearerToken(request: Request): { token: string; usernameKey: string } | null {
+function extractBearerToken(request: Request, url?: URL): { token: string; usernameKey: string } | null {
   const auth = request.headers.get("Authorization") || "";
-  if (!auth.startsWith("Bearer ")) return null;
-  const token = auth.slice(7).trim();
+  let token = "";
+  if (auth.startsWith("Bearer ")) {
+    token = auth.slice(7).trim();
+  } else if (url) {
+    token = (url.searchParams.get("token") || "").trim();
+  }
+  if (!token) return null;
   const dotIdx = token.indexOf(".");
   if (dotIdx <= 0) return null;
   const usernameKey = token.slice(0, dotIdx);
   if (!/^[a-z0-9_\-.]{3,32}$/.test(usernameKey)) return null;
   return { token, usernameKey };
+}
+
+async function verifyCardUploaderAuth(
+  request: Request,
+  url: URL,
+  env: Env
+): Promise<{ ok: true; username: string } | { ok: false; response: Response }> {
+  const auth = extractBearerToken(request, url);
+  if (!auth) {
+    return { ok: false, response: jsonCors({ ok: false, error: "Bitte zuerst anmelden." }, 401) };
+  }
+  const stub = env.USER_ACCOUNT.getByName(auth.usernameKey);
+  const me = await stub.me(auth.token);
+  if (!me.ok) {
+    return { ok: false, response: jsonCors({ ok: false, error: me.error || "Sitzung ungültig." }, 401) };
+  }
+  if (!canAccessCardUploads(me.username)) {
+    return {
+      ok: false,
+      response: jsonCors({ ok: false, error: "Zugriff verweigert (nur für RedRacer & Jonas)." }, 403),
+    };
+  }
+  return { ok: true, username: me.username };
+}
+
+let uploadsSchemaChecked = false;
+async function ensureUploadsSchema(db: D1Database) {
+  if (uploadsSchemaChecked) return;
+  await db.batch([
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS card_uploads (
+        id TEXT PRIMARY KEY,
+        filename TEXT NOT NULL,
+        relative_path TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        chunk_count INTEGER NOT NULL,
+        uploaded_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS card_upload_chunks (
+        upload_id TEXT NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        data_base64 TEXT NOT NULL,
+        PRIMARY KEY (upload_id, chunk_index),
+        FOREIGN KEY (upload_id) REFERENCES card_uploads(id) ON DELETE CASCADE
+      )
+    `),
+  ]);
+  uploadsSchemaChecked = true;
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 const CORS_HEADERS: Record<string, string> = {
@@ -212,6 +284,204 @@ export default {
       const stub = env.USER_ACCOUNT.getByName(auth.usernameKey);
       const result = await stub.deleteDeck(auth.token, deckId);
       return jsonCors(result, result.ok ? 200 : 400);
+    }
+
+    // ==================== SEPARATE D1 CARD ARTWORK UPLOADS (RedRacer & Jonas) ====================
+    if (url.pathname === "/api/card-uploads" && request.method === "GET") {
+      const gate = await verifyCardUploaderAuth(request, url, env);
+      if (!gate.ok) return gate.response;
+      await ensureUploadsSchema(env.UPLOADS_DB);
+
+      const listRes = await env.UPLOADS_DB.prepare(
+        `SELECT id, filename, relative_path, mime_type, size_bytes, chunk_count, uploaded_by, created_at
+         FROM card_uploads
+         ORDER BY created_at DESC`
+      ).all<{
+        id: string;
+        filename: string;
+        relative_path: string;
+        mime_type: string;
+        size_bytes: number;
+        chunk_count: number;
+        uploaded_by: string;
+        created_at: number;
+      }>();
+
+      const files = (listRes.results || []).map((r) => ({
+        id: r.id,
+        filename: r.filename,
+        relativePath: r.relative_path,
+        mimeType: r.mime_type,
+        sizeBytes: r.size_bytes,
+        chunkCount: r.chunk_count,
+        uploadedBy: r.uploaded_by,
+        createdAt: r.created_at,
+      }));
+      const usedBytes = files.reduce((sum, f) => sum + Number(f.sizeBytes || 0), 0);
+      return jsonCors({
+        ok: true,
+        usedBytes,
+        maxBytes: CARD_UPLOAD_MAX_TOTAL_BYTES,
+        count: files.length,
+        files,
+      });
+    }
+
+    if (url.pathname === "/api/card-uploads/init" && request.method === "POST") {
+      const gate = await verifyCardUploaderAuth(request, url, env);
+      if (!gate.ok) return gate.response;
+      await ensureUploadsSchema(env.UPLOADS_DB);
+
+      try {
+        const body = (await request.json()) as {
+          filename?: string;
+          relativePath?: string;
+          mimeType?: string;
+          sizeBytes?: number;
+          chunkCount?: number;
+        };
+        const filename = String(body.filename || "").trim().slice(0, 180);
+        if (!filename || !isAllowedCardUploadFilename(filename)) {
+          return jsonCors(
+            { ok: false, error: "Nur PNG, JPG, JPEG, WEBP und PDF sind erlaubt." },
+            400
+          );
+        }
+        const sizeBytes = Number(body.sizeBytes || 0);
+        const chunkCount = Math.max(1, Math.min(60, Number(body.chunkCount || 1)));
+        if (sizeBytes <= 0 || sizeBytes > CARD_UPLOAD_MAX_FILE_BYTES) {
+          return jsonCors(
+            { ok: false, error: "Datei muss zwischen 1 Byte und 25 MB groß sein." },
+            400
+          );
+        }
+        const relativePath = sanitizeRelativePath(String(body.relativePath || filename), filename);
+        const mimeType = guessUploadMimeType(filename, body.mimeType);
+
+        // Check total DB storage budget (excluding any existing file with same relativePath we're replacing)
+        const existingRow = await env.UPLOADS_DB.prepare(
+          "SELECT id, size_bytes FROM card_uploads WHERE relative_path = ?"
+        )
+          .bind(relativePath)
+          .first<{ id: string; size_bytes: number }>();
+
+        const totalRow = await env.UPLOADS_DB.prepare(
+          "SELECT COALESCE(SUM(size_bytes), 0) AS total FROM card_uploads"
+        ).first<{ total: number }>();
+
+        const currentTotal = Number(totalRow?.total || 0) - Number(existingRow?.size_bytes || 0);
+        if (currentTotal + sizeBytes > CARD_UPLOAD_MAX_TOTAL_BYTES) {
+          return jsonCors(
+            { ok: false, error: "Speicherlimit (480 MB) der Upload-Datenbank erreicht." },
+            413
+          );
+        }
+
+        if (existingRow) {
+          await env.UPLOADS_DB.batch([
+            env.UPLOADS_DB.prepare("DELETE FROM card_upload_chunks WHERE upload_id = ?").bind(existingRow.id),
+            env.UPLOADS_DB.prepare("DELETE FROM card_uploads WHERE id = ?").bind(existingRow.id),
+          ]);
+        }
+
+        const id = `UP-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+        await env.UPLOADS_DB.prepare(
+          `INSERT INTO card_uploads (id, filename, relative_path, mime_type, size_bytes, chunk_count, uploaded_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(id, filename, relativePath, mimeType, sizeBytes, chunkCount, gate.username, Date.now())
+          .run();
+
+        return jsonCors({ ok: true, id, relativePath }, 201);
+      } catch {
+        return jsonCors({ ok: false, error: "Upload-Initialisierung fehlgeschlagen." }, 400);
+      }
+    }
+
+    const uploadChunkMatch = url.pathname.match(/^\/api\/card-uploads\/([A-Za-z0-9_-]+)\/chunk$/);
+    if (uploadChunkMatch && request.method === "POST") {
+      const gate = await verifyCardUploaderAuth(request, url, env);
+      if (!gate.ok) return gate.response;
+      await ensureUploadsSchema(env.UPLOADS_DB);
+
+      const uploadId = uploadChunkMatch[1];
+      try {
+        const body = (await request.json()) as { chunkIndex?: number; dataBase64?: string };
+        const chunkIndex = Number(body.chunkIndex);
+        const dataBase64 = String(body.dataBase64 || "");
+        if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 60 || !dataBase64) {
+          return jsonCors({ ok: false, error: "Ungültiger Datei-Chunk." }, 400);
+        }
+        if (dataBase64.length > 900_000) {
+          return jsonCors({ ok: false, error: "Chunk zu groß (max 512 KB Rohdaten)." }, 413);
+        }
+        await env.UPLOADS_DB.prepare(
+          `INSERT OR REPLACE INTO card_upload_chunks (upload_id, chunk_index, data_base64)
+           VALUES (?, ?, ?)`
+        )
+          .bind(uploadId, chunkIndex, dataBase64)
+          .run();
+        return jsonCors({ ok: true, uploadId, chunkIndex });
+      } catch {
+        return jsonCors({ ok: false, error: "Chunk konnte nicht gespeichert werden." }, 400);
+      }
+    }
+
+    const uploadFileMatch = url.pathname.match(/^\/api\/card-uploads\/([A-Za-z0-9_-]+)\/file$/);
+    if (uploadFileMatch && request.method === "GET") {
+      const gate = await verifyCardUploaderAuth(request, url, env);
+      if (!gate.ok) return gate.response;
+      await ensureUploadsSchema(env.UPLOADS_DB);
+
+      const uploadId = uploadFileMatch[1];
+      const meta = await env.UPLOADS_DB.prepare(
+        "SELECT filename, relative_path, mime_type, size_bytes FROM card_uploads WHERE id = ?"
+      )
+        .bind(uploadId)
+        .first<{ filename: string; relative_path: string; mime_type: string; size_bytes: number }>();
+
+      if (!meta) return jsonCors({ ok: false, error: "Datei nicht gefunden." }, 404);
+
+      const chunksRes = await env.UPLOADS_DB.prepare(
+        "SELECT data_base64 FROM card_upload_chunks WHERE upload_id = ? ORDER BY chunk_index ASC"
+      )
+        .bind(uploadId)
+        .all<{ data_base64: string }>();
+
+      const parts = (chunksRes.results || []).map((c) => base64ToBytes(c.data_base64));
+      const totalLen = parts.reduce((sum, p) => sum + p.byteLength, 0);
+      const merged = new Uint8Array(totalLen);
+      let offset = 0;
+      for (const p of parts) {
+        merged.set(p, offset);
+        offset += p.byteLength;
+      }
+
+      const download = url.searchParams.get("download") === "1";
+      const safeName = meta.filename.replace(/["\r\n]/g, "_");
+      return new Response(merged, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          "Content-Type": meta.mime_type || "application/octet-stream",
+          "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${safeName}"`,
+          "Cache-Control": "private, max-age=300",
+        },
+      });
+    }
+
+    const deleteUploadMatch = url.pathname.match(/^\/api\/card-uploads\/([A-Za-z0-9_-]+)$/);
+    if (deleteUploadMatch && request.method === "DELETE") {
+      const gate = await verifyCardUploaderAuth(request, url, env);
+      if (!gate.ok) return gate.response;
+      await ensureUploadsSchema(env.UPLOADS_DB);
+
+      const uploadId = deleteUploadMatch[1];
+      await env.UPLOADS_DB.batch([
+        env.UPLOADS_DB.prepare("DELETE FROM card_upload_chunks WHERE upload_id = ?").bind(uploadId),
+        env.UPLOADS_DB.prepare("DELETE FROM card_uploads WHERE id = ?").bind(uploadId),
+      ]);
+      return jsonCors({ ok: true, id: uploadId });
     }
 
     // ==================== MULTIPLAYER GAME ROOM API ====================

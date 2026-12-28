@@ -25,6 +25,13 @@
       }
     ]
   },
+  "d1_databases": [
+    {
+      "binding": "UPLOADS_DB",
+      "database_name": "cardgame-uploads-db",
+      "database_id": "3e2e6398-f9f1-4040-8654-54ba04901ee6"
+    }
+  ],
   "migrations": [
     {
       "tag": "v1",

@@ -1,6 +1,6 @@
 {
   "name": "anime-tcg-arena",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Anime TCG Arena – Online Multiplayer Trading Card Game",
   "private": true,
   "type": "module",
@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:electron": "node scripts/build-electron.mjs",
+    "pull:cards": "node scripts/pull-cards.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

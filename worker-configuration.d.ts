@@ -5,6 +5,7 @@ interface __BaseEnv_Env {
 	ASSETS: Fetcher;
 	GAME_ROOM: DurableObjectNamespace<import("./src/worker/index").GameRoom>;
 	USER_ACCOUNT: DurableObjectNamespace<import("./src/worker/index").UserAccount>;
+	UPLOADS_DB: D1Database;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

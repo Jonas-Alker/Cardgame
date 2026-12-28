@@ -5,3 +5,4 @@ release
 *.tsbuildinfo
 .dev.vars
 electron/lan-server.cjs
+incoming-cards

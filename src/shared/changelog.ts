@@ -7,6 +7,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.4.3",
+    title: "Karten-Artwork Upload (RedRacer & Jonas)",
+    tag: "Feature",
+    changes: [
+      "Neuer „Karten-Upload“-Button in der Lobby (exklusiv sichtbar & freigeschaltet für RedRacer und Jonas).",
+      "Speichert Dateien in einer eigenen, von der Spiel-Datenbank getrennten Cloudflare-D1-Datenbank (cardgame-uploads-db, bis 480 MB) mit automatischem Chunking für große PNG-, JPG/JPEG-, WEBP- und PDF-Dateien sowie ganze Ordner.",
+      "Vorschau, Einzel-Download, Löschen und lokales Pull-Skript (`npm run pull:cards`) für den direkten Import ins Projekt.",
+    ],
+  },
+  {
     version: "0.4.2",
     title: "Rock Lee & alle verbleibenden aktiven Charakter-Fähigkeiten",
     tag: "Bugfix",
