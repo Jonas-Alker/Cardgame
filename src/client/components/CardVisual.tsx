@@ -66,6 +66,11 @@ export function CardTile({
   const noAttackEffects = boardChar?.timedEffects.filter((e) => e.kind === "NO_ATTACK") ?? [];
   const robinDodgeEffects = boardChar?.timedEffects.filter((e) => e.kind === "ROBIN_DODGE") ?? [];
   const scarletEffects = boardChar?.timedEffects.filter((e) => e.kind === "KURAPIKA_SCARLET_BONUS") ?? [];
+  const skywalkEffects = boardChar?.timedEffects.filter((e) => e.kind === "SANJI_SKYWALK") ?? [];
+  const banquetBonus = (boardChar?.timedEffects.filter((e) => e.kind === "CHARMY_BANQUET_BONUS") ?? []).reduce(
+    (s, e) => s + (e.value ?? 0),
+    0
+  );
 
   return (
     <button
@@ -227,6 +232,16 @@ export function CardTile({
             {scarletEffects.length > 0 && (
               <span className="rounded bg-red-600/45 px-1 text-[8px] font-bold text-red-100 border border-red-400/60">
                 🔴+20
+              </span>
+            )}
+            {skywalkEffects.length > 0 && (
+              <span className="rounded bg-sky-500/45 px-1 text-[8px] font-bold text-sky-100 border border-sky-300/70">
+                💨Sky60
+              </span>
+            )}
+            {banquetBonus > 0 && (
+              <span className="rounded bg-amber-600/45 px-1 text-[8px] font-bold text-amber-100 border border-amber-400/60">
+                🍽️+{banquetBonus}
               </span>
             )}
             {boardChar.samehadaCounters > 0 && (

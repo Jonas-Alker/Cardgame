@@ -540,9 +540,7 @@
           "incurable": false,
           "hitsAllEnemies": false,
           "hitsOpposite": false,
-          "statusEffects": [
-            "Gesperrt"
-          ]
+          "statusEffects": []
         }
       ],
       "maxCopies": 3
@@ -925,9 +923,7 @@
           "incurable": false,
           "hitsAllEnemies": false,
           "hitsOpposite": false,
-          "statusEffects": [
-            "Gesperrt"
-          ]
+          "statusEffects": []
         }
       ],
       "maxCopies": 2
@@ -1157,9 +1153,7 @@
           "incurable": false,
           "hitsAllEnemies": false,
           "hitsOpposite": false,
-          "statusEffects": [
-            "Schlaf"
-          ]
+          "statusEffects": []
         },
         {
           "name": "Bankett des Vielfraß",
@@ -2507,9 +2501,7 @@
           "incurable": false,
           "hitsAllEnemies": false,
           "hitsOpposite": false,
-          "statusEffects": [
-            "Gesperrt"
-          ]
+          "statusEffects": []
         }
       ],
       "maxCopies": 3
@@ -2592,9 +2584,7 @@
           "incurable": false,
           "hitsAllEnemies": false,
           "hitsOpposite": false,
-          "statusEffects": [
-            "Vergiftung"
-          ]
+          "statusEffects": []
         },
         {
           "name": "Kick",

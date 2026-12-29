@@ -1044,6 +1044,13 @@ function applyDamageToCharacter(
     return 0;
   }
 
+  // Gauche Real Double: remove 1 counter when attacked to prevent all damage
+  if (card?.name === "Gauche" && !isEffectDamage && char.counters > 0) {
+    char.counters -= 1;
+    addLog(state, targetSeat, `🪞 Real Double: Gauche entfernt 1 Zähler und erleidet keinen Schaden!`, "combat");
+    return 0;
+  }
+
   // Passive immunities
   const targetAttrs = getEffectiveAttributes(char);
   if (!isAbilityPassiveDisabled(state, char) && card && sourceAttribute) {
@@ -2040,6 +2047,182 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
       addTogeCounters(state, link.seat, charZone, 1, rng);
       return;
     }
+    if (card.name === "Sanji" && move.name === "Skywalk") {
+      applyStatusToCharacter(state, char, "Unangreifbar");
+      if (!char.timedEffects.some((e) => e.kind === "SANJI_SKYWALK")) {
+        char.timedEffects.push({ kind: "SANJI_SKYWALK", expiresAfterTurn: 99999 });
+      }
+      addLog(
+        state,
+        link.seat,
+        `💨 Skywalk: Sanji ist unangreifbar bis er Diable Jambe benutzt (nächster Diable Jambe macht 60 Schaden)!`,
+        "action"
+      );
+      return;
+    }
+    if (card.name === "Charmy" && move.name === "Bankett des Vielfraß") {
+      const oppS = otherSeat(link.seat);
+      let destroyed = 0;
+      let magicDestroyed = 0;
+      for (let z = 0; z < 4; z++) {
+        const ec = state.players[oppS].characters[z];
+        if (!ec || ec.statuses.includes("Unberührt") || ec.currentHp >= 30) continue;
+        const hadMagic = getEffectiveAttributes(ec).some((a) => MAGIC_ATTRIBUTES.includes(a));
+        if (destroyCharacter(state, oppS, z, "Bankett des Vielfraß (<30 HP)", rng)) {
+          destroyed++;
+          if (hadMagic) magicDestroyed++;
+        }
+      }
+      if (magicDestroyed > 0) {
+        const bonus = magicDestroyed * 10;
+        char.currentHp = Math.min(char.maxHp, char.currentHp + bonus);
+        char.timedEffects.push({ kind: "CHARMY_BANQUET_BONUS", expiresAfterTurn: 99999, value: bonus });
+        addLog(
+          state,
+          link.seat,
+          `🍽️ Bankett des Vielfraß: ${destroyed} Gegner (<30 HP) zerstört (${magicDestroyed} Magie) → Charmy heilt +${bonus} HP & nächster Angriff +${bonus} DMG!`,
+          "combat"
+        );
+      } else {
+        addLog(
+          state,
+          link.seat,
+          `🍽️ Bankett des Vielfraß: ${destroyed} Gegner (<30 HP) zerstört.`,
+          "combat"
+        );
+      }
+      return;
+    }
+    if (card.name === "Gauche" && move.name === "Real Double") {
+      if (char.counters < 1) {
+        char.counters = 1;
+        addLog(state, link.seat, `🪞 Real Double: Gauche erhält 1 Zähler (blockt den nächsten Angriff).`, "action");
+      } else {
+        addLog(state, link.seat, `🪞 Real Double: Gauche hat bereits das Maximum von 1 Zähler.`, "info");
+      }
+      return;
+    }
+    if (card.name === "Uravity" && move.name === "Zero Gravity" && targetChar) {
+      if (targetSeat !== link.seat || targetZone === charZone) {
+        addLog(state, link.seat, `Zero Gravity kann nur auf einen anderen eigenen Charakter gewirkt werden.`, "info");
+        return;
+      }
+      if (targetChar.movedThisTurn || targetChar.movesUsedThisTurn > 0) {
+        addLog(state, link.seat, `Zero Gravity: Ziel hat in diesem Zug bereits angegriffen.`, "info");
+        return;
+      }
+      applyStatusToCharacter(state, targetChar, "Gesperrt", { expiresAfterTurn: state.turnNumber + 1 });
+      applyStatusToCharacter(state, targetChar, "Unberührt", { expiresAfterTurn: state.turnNumber + 1 });
+      addLog(
+        state,
+        link.seat,
+        `🖐️ Zero Gravity: ${getCard(targetChar.cardId).name} ist für 1 Runde gesperrt und unberührt!`,
+        "action"
+      );
+      return;
+    }
+    if (card.name === "Bakugo" && move.name === "Stun Grenade") {
+      const oppS = otherSeat(link.seat);
+      let locked = 0;
+      for (let z = 0; z < 4; z++) {
+        const ec = state.players[oppS].characters[z];
+        if (!ec || ec.statuses.includes("Unberührt")) continue;
+        if (z === charZone || getEffectiveAttributes(ec).includes("Dunkel")) {
+          if (applyStatusToCharacter(state, ec, "Gesperrt", { expiresAfterTurn: state.turnNumber + 1 })) {
+            locked++;
+          }
+        }
+      }
+      addLog(state, link.seat, `💥 Stun Grenade sperrt ${locked} Gegner (gegenüber & Dunkel) für 1 Runde!`, "combat");
+      return;
+    }
+    if (card.name === "Naruto" && move.name === "Harem no Jutsu" && targetChar) {
+      if (char.counters <= 0) {
+        addLog(state, link.seat, `Harem no Jutsu: Naruto hat 0 Zähler – keine Sperre.`, "info");
+        return;
+      }
+      const exp = state.turnNumber + char.counters;
+      applyStatusToCharacter(state, targetChar, "Gesperrt", { expiresAfterTurn: exp });
+      addLog(
+        state,
+        link.seat,
+        `💨 Harem no Jutsu sperrt ${getCard(targetChar.cardId).name} für ${char.counters} Zug/Züge (bis Z${exp})!`,
+        "combat"
+      );
+      return;
+    }
+    if (card.name === "Robin" && move.name.startsWith("Sperre") && targetChar) {
+      applyStatusToCharacter(state, targetChar, "Gesperrt", {
+        expiresAfterTurn: state.turnNumber + 1,
+        lockedByInstanceId: char.instanceId,
+      });
+      addLog(state, link.seat, `🌸 Robin sperrt ${getCard(targetChar.cardId).name} für 1 Runde!`, "combat");
+      return;
+    }
+    if (card.name === "Robin" && move.name === "Clutch") {
+      const oppS = otherSeat(link.seat);
+      let hits = 0;
+      for (let z = 0; z < 4; z++) {
+        const ec = state.players[oppS].characters[z];
+        if (!ec || ec.statuses.includes("Unberührt")) continue;
+        if (ec.statuses.includes("Gesperrt") && ec.lockedByInstanceId === char.instanceId) {
+          applyDamageToCharacter(state, oppS, z, 30, "Normal", false, rng, true);
+          hits++;
+        }
+      }
+      addLog(state, link.seat, `🌸 Clutch trifft ${hits} von Robin gesperrte(n) Charakter(e) für 30 Schaden!`, "combat");
+      return;
+    }
+    if (card.name === "Reiju" && move.name === "Poison Pink" && targetChar) {
+      if (!targetChar.statuses.includes("Vergiftung")) {
+        addLog(state, link.seat, `Poison Pink: ${getCard(targetChar.cardId).name} ist nicht vergiftet.`, "info");
+        return;
+      }
+      targetChar.statuses = targetChar.statuses.filter(
+        (s) => !NEGATIVE_STATUSES.includes(s) || targetChar.incurableStatuses.includes(s)
+      );
+      targetChar.poisonTurns = 0;
+      targetChar.currentHp = Math.min(targetChar.maxHp, targetChar.currentHp + 30);
+      addLog(
+        state,
+        link.seat,
+        `🦋 Poison Pink heilt Statuseffekte & +30 HP bei ${getCard(targetChar.cardId).name} (${targetChar.currentHp}/${targetChar.maxHp} HP)!`,
+        "action"
+      );
+      return;
+    }
+    if (card.name === "Momobami" && move.name === "Kartentausch") {
+      const oppP = state.players[otherSeat(link.seat)];
+      if (attackerPlayer.mainDeck.length === 0 || oppP.mainDeck.length === 0) {
+        addLog(state, link.seat, `Kartentausch: Eines der M-Decks ist leer.`, "info");
+        return;
+      }
+      const myTop = attackerPlayer.mainDeck[0];
+      const oppTop = oppP.mainDeck[0];
+      attackerPlayer.mainDeck[0] = oppTop;
+      oppP.mainDeck[0] = myTop;
+      addLog(state, link.seat, `🃏 Kartentausch: Oberste Karten beider M-Decks wurden getauscht!`, "action");
+      return;
+    }
+    if (card.name === "Momobami" && move.name === "Ass im Ärmel") {
+      if (attackerPlayer.mainDeck.length === 0 || attackerPlayer.handM.length === 0) {
+        addLog(state, link.seat, `Ass im Ärmel: Keine M-Handkarte oder M-Deck leer.`, "info");
+        return;
+      }
+      setChoice(state, {
+        seat: link.seat,
+        title: "🃏 Momobami: Ass im Ärmel",
+        subtitle: "Wähle eine M-Handkarte, um sie mit der obersten Karte deines M-Decks zu tauschen:",
+        cardId: card.id,
+        kind: "MOMOBAMI_SWAP_HAND",
+        options: attackerPlayer.handM.map((inst) => ({
+          id: inst.instanceId,
+          label: getCard(inst.cardId).name,
+          cardId: inst.cardId,
+        })),
+      });
+      return;
+    }
     if (lower.includes("erhält 1 schild") && targetChar) {
       targetChar.shields += 1;
       addLog(state, link.seat, `${getCard(targetChar.cardId).name} erhält 1 Schild.`, "action");
@@ -2111,6 +2294,26 @@ function resolveMoveLink(state: GameState, link: ChainLink, rng: RngFn) {
   }
   if (card.name === "Lucy" && move.name === "Lucy-Kick" && char.starDressForm === "Leo") {
     baseDmg += 10;
+  }
+  // Sanji Skywalk: Diable Jambe deals 60 DMG & ends Unangreifbar!
+  if (card.name === "Sanji" && move.name === "Diable Jambe") {
+    const swIdx = char.timedEffects.findIndex((e) => e.kind === "SANJI_SKYWALK");
+    if (swIdx !== -1) {
+      char.timedEffects.splice(swIdx, 1);
+      char.statuses = char.statuses.filter((s) => s !== "Unangreifbar");
+      baseDmg = 60;
+      addLog(state, link.seat, `🔥 Skywalk → Diable Jambe: 60 Schaden! (Sanji ist wieder angreifbar)`, "combat");
+    }
+  }
+  // Charmy Bankett des Vielfraß: consume queued attack bonus
+  if (card.name === "Charmy") {
+    const banquetEffects = char.timedEffects.filter((e) => e.kind === "CHARMY_BANQUET_BONUS");
+    if (banquetEffects.length > 0) {
+      const bonus = banquetEffects.reduce((s, e) => s + (e.value ?? 0), 0);
+      char.timedEffects = char.timedEffects.filter((e) => e.kind !== "CHARMY_BANQUET_BONUS");
+      baseDmg += bonus;
+      addLog(state, link.seat, `🍽️ Bankett-Bonus: +${bonus} Schaden auf ${move.name}!`, "combat");
+    }
   }
   if (move.damageFormula) {
     const f = move.damageFormula.toLowerCase();
@@ -3216,7 +3419,10 @@ function resolveChain(state: GameState, rng: RngFn) {
           for (let z = 0; z < 4; z++) {
             const ec = state.players[oppS].characters[z];
             if (ec && !ec.statuses.includes("Unberührt")) {
-              applyStatusToCharacter(state, ec, "Gesperrt", { expiresAfterTurn: state.turnNumber });
+              applyStatusToCharacter(state, ec, "Gesperrt", {
+                expiresAfterTurn: state.turnNumber,
+                lockedByInstanceId: char.instanceId,
+              });
               locked++;
             }
           }
@@ -6372,6 +6578,24 @@ function applyActionCore(
           state.prioritySeat = oppSeat;
           state.lastEventLabel = `Fähigkeit: Gray – Iced Shell`;
           state.consecutivePasses = 0;
+          return { ok: true };
+        }
+
+        case "MOMOBAMI_SWAP_HAND": {
+          const idx = player.handM.findIndex((c) => c.instanceId === action.optionId);
+          if (idx !== -1 && player.mainDeck.length > 0) {
+            const handCard = player.handM[idx];
+            const topCard = player.mainDeck[0];
+            player.handM[idx] = topCard;
+            player.mainDeck[0] = handCard;
+            addLog(
+              state,
+              seat,
+              `🃏 Ass im Ärmel: Handkarte mit der obersten M-Deck-Karte getauscht!`,
+              "action"
+            );
+          }
+          finishChainOrAdvance(state, rng);
           return { ok: true };
         }
       }

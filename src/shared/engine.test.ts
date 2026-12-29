@@ -1465,3 +1465,143 @@ describe("v0.4.2 Complete Active Character Abilities Suite", () => {
     expect(state.players[0].characters[1]?.timedEffects.some((e) => e.kind === "KURAPIKA_SCARLET_BONUS")).toBe(true);
   });
 });
+
+describe("v0.4.4 Bug Report Fixes (Black Slash, Charmy, Sanji Skywalk & Non-Attack Moves)", () => {
+  it("Asta Black Slash only blocks magic attacks (does NOT apply Gesperrt so Noelle can still use Nest des Wasserdrachen)", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Asta", "asta-44");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Noelle", "noelle-44");
+
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 0, moveIndex: 1, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    // Noelle is NOT Gesperrt, ONLY magicAttacksBlockedUntilTurn is set!
+    expect(state.players[1].characters[0]?.statuses).not.toContain("Gesperrt");
+    expect(state.players[1].characters[0]?.magicAttacksBlockedUntilTurn).toBe(3);
+
+    // Next turn (Player 1 Battle): Noelle CANNOT use Gebrüll des Wasserdrachen (magic attack), CAN use Nest des Wasserdrachen!
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "DRAW_PHASE_CARDS" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+
+    expect(
+      applyAction(state, 1, { type: "USE_MOVE", charZone: 0, moveIndex: 0, targetSeat: 0, targetZone: 0 }).ok
+    ).toBe(false); // Magic attack blocked!
+    expect(
+      applyAction(state, 1, { type: "USE_MOVE", charZone: 0, moveIndex: 1, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true); // Nest des Wasserdrachen works!
+  });
+
+  it("Charmy Faustschlag des schlafenden Schafes does NOT apply Schlaf, and Sanji Skywalk grants Unangreifbar + 60 DMG Diable Jambe", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Charmy", "charmy-44");
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Sanji", "sanji-44");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Wendy", "wendy-44"); // 60 HP
+    state.players[1].characters[1] = makeBoardChar(state, 1, "Yami", "yami-44"); // 100 HP
+
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // Charmy hits Wendy -> 40 DMG, NO Schlaf!
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 0, moveIndex: 0, targetSeat: 1, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]?.currentHp).toBe(20);
+    expect(state.players[1].characters[0]?.statuses).not.toContain("Schlaf");
+
+    // Sanji uses Skywalk (moveIndex 1) -> becomes Unangreifbar!
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 1, moveIndex: 1, targetSeat: 0, targetZone: 1 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[0].characters[1]?.statuses).toContain("Unangreifbar");
+
+    // Turn 3 (Player 1): Yami CANNOT attack Sanji with Dimensionsschnitt (not unstoppable)!
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "DRAW_PHASE_CARDS" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 1, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 1, { type: "USE_MOVE", charZone: 1, moveIndex: 0, targetSeat: 0, targetZone: 1 }).ok
+    ).toBe(false);
+
+    // Turn 4 (Player 0): Sanji uses Diable Jambe (moveIndex 0) on Yami -> 60 DMG (100 -> 40 HP) & Unangreifbar ends!
+    applyAction(state, 1, { type: "ADVANCE_PHASE", targetPhase: "END" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "DRAW_PHASE_CARDS" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 1, moveIndex: 0, targetSeat: 1, targetZone: 1 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[1]?.currentHp).toBe(40);
+    expect(state.players[0].characters[1]?.statuses).not.toContain("Unangreifbar");
+  });
+
+  it("handles Charmy Bankett, Gauche Real Double, Bakugo Stun Grenade, and Robin Clutch", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+    state.turnNumber = 2;
+
+    state.players[0].characters[0] = makeBoardChar(state, 0, "Charmy", "ch-b");
+    state.players[0].characters[0]!.currentHp = 60;
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Gauche", "ga-b");
+    state.players[0].characters[2] = makeBoardChar(state, 0, "Robin", "ro-b");
+    state.players[1].characters[0] = makeBoardChar(state, 1, "Wendy", "we-b"); // Wind (magic!)
+    state.players[1].characters[0]!.currentHp = 20; // <30 HP
+    state.players[1].characters[1] = makeBoardChar(state, 1, "Leone", "le-b"); // 80 HP
+
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    // Charmy Bankett destroys 20-HP Wendy (magic) -> heals Charmy +10 (60 -> 70) & queues +10 DMG!
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 0, moveIndex: 1, targetSeat: 0, targetZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[0]).toBeNull();
+    expect(state.players[0].characters[0]?.currentHp).toBe(70);
+    expect(state.players[0].characters[0]?.timedEffects.some((e) => e.kind === "CHARMY_BANQUET_BONUS")).toBe(true);
+
+    // Gauche Real Double (moveIndex 1) -> +1 counter; Robin locks Leone via ability, then Clutch hits Leone for 30 DMG (80 -> 50)!
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 1, moveIndex: 1, targetSeat: 0, targetZone: 1 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[0].characters[1]?.counters).toBe(1);
+
+    expect(applyAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 2 }).ok).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(
+      applyAction(state, 0, { type: "USE_MOVE", charZone: 2, moveIndex: 1, targetSeat: 0, targetZone: 2 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.players[1].characters[1]?.currentHp).toBe(50);
+  });
+});

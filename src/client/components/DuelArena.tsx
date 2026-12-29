@@ -2532,6 +2532,14 @@ export function DuelArena({
                     "Explodierende Wasserschockwelle",
                     "Full Cowl",
                     "Byakugou no In",
+                    "Skywalk",
+                    "Bankett des Vielfraß",
+                    "Real Double",
+                    "Stun Grenade",
+                    "Clutch",
+                    "Kartentausch",
+                    "Ass im Ärmel",
+                    "Kraft tanken",
                   ]);
 
                   return (

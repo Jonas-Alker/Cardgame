@@ -7,6 +7,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.4.4",
+    title: "Playtest-Fixes: Asta Black Slash, Charmy, Sanji Skywalk & 8 weitere Spezial-Moves",
+    tag: "Bugfix",
+    changes: [
+      "Asta („Black Slash“): Sperrt jetzt nur noch Magieangriffe für 1 Runde statt den kompletten Charakter zu sperren (Noelle kann danach weiterhin z. B. „Nest des Wasserdrachen“ nutzen).",
+      "Charmy („Faustschlag des schlafenden Schafes“): Schläfert das Ziel nicht mehr fälschlich ein (Fehl-Erkennung durch das Wort „schlafenden“ im Move-Namen behoben; ebenso bei Lucy Urano Metoria, Robin Clutch & Reiju Poison Pink bereinigt).",
+      "Sanji („Skywalk“): Macht Sanji jetzt tatsächlich unangreifbar bis er „Diable Jambe“ einsetzt – und der nächste „Diable Jambe“ macht 60 Schaden und hebt die Unangreifbarkeit wieder auf.",
+      "8 weitere Spezial-Moves komplett ausprogrammiert: Charmy („Bankett des Vielfraß“), Gauche („Real Double“), Uravity („Zero Gravity“), Bakugo („Stun Grenade“), Naruto („Harem no Jutsu“), Robin („Sperre“ & „Clutch“), Reiju („Poison Pink“) und Momobami („Kartentausch“ & „Ass im Ärmel“).",
+    ],
+  },
+  {
     version: "0.4.3",
     title: "Karten-Artwork Upload (RedRacer & Jonas)",
     tag: "Feature",

@@ -165,6 +165,8 @@ export type TimedEffectKind =
   | "BLOCK_FIRST_MAGIC"
   | "ROBIN_DODGE"
   | "KURAPIKA_SCARLET_BONUS"
+  | "SANJI_SKYWALK"
+  | "CHARMY_BANQUET_BONUS"
   | "PROTECT_AOE1"
   | "PROTECT_ITEMS"
   | "SCHLACHTRUF"
@@ -408,7 +410,8 @@ export interface PendingChoice {
     | "KURAPIKA_SCARLET_TARGET"
     | "TAKEMICHI_PEEK"
     | "GRAY_ICED_SHELL_TARGET"
-    | "FRANKY_BOUNCE_TARGET";
+    | "FRANKY_BOUNCE_TARGET"
+    | "MOMOBAMI_SWAP_HAND";
   options: ChoiceOption[];
   allowTextInput?: boolean;
   context?: Record<string, unknown>;
