@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.4.5",
+    title: "Passwort-Reset per E-Mail (Brevo)",
+    tag: "Feature",
+    changes: [
+      "Optionales E-Mail-Feld beim Konto-Erstellen sowie „Reset-E-Mail“-Button in der Lobby-Kontoleiste für bestehende Konten.",
+      "Neuer „Passwort vergessen?“-Ablauf im Login-Fenster: sendet einen 6-stelligen Einmal-Code (15 Min. gültig, max. 5 Versuche) per Brevo-Mail-API und meldet nach Passwortwechsel direkt an.",
+    ],
+  },
+  {
     version: "0.4.4",
     title: "Playtest-Fixes: Asta Black Slash, Charmy, Sanji Skywalk & 8 weitere Spezial-Moves",
     tag: "Bugfix",

@@ -43,6 +43,7 @@ export function App() {
   // Private Account state
   const [authToken, setAuthToken] = useState<string | null>(() => loadAuthToken());
   const [authUser, setAuthUser] = useState<string | null>(null);
+  const [authEmail, setAuthEmail] = useState<string>("");
   const [authModalMode, setAuthModalMode] = useState<"login" | "register" | null>(null);
   const [showRuleset, setShowRuleset] = useState(false);
   const [syncStatus, setSyncStatus] = useState<"local" | "saving" | "saved" | "error">("local");
@@ -105,6 +106,7 @@ export function App() {
       .then((res) => {
         if (res.ok && res.username && res.decks && res.decks.length > 0) {
           setAuthUser(res.username);
+          setAuthEmail(res.email || "");
           setPlayerName(res.username);
           setDecks(res.decks);
           saveDecks(res.decks);
@@ -185,10 +187,11 @@ export function App() {
     savePlayerName(name);
   }
 
-  function handleAuthSuccess(username: string, token: string, cloudDecks: DeckList[]) {
+  function handleAuthSuccess(username: string, token: string, cloudDecks: DeckList[], email = "") {
     saveAuthToken(token);
     setAuthToken(token);
     setAuthUser(username);
+    setAuthEmail(email);
     setPlayerName(username);
     savePlayerName(username);
     setDecks(cloudDecks);
@@ -204,6 +207,7 @@ export function App() {
     saveAuthToken(null);
     setAuthToken(null);
     setAuthUser(null);
+    setAuthEmail("");
     const localDecks = loadDecks();
     setDecks(localDecks);
     if (localDecks[0]) handleSelectDeck(localDecks[0].id);
@@ -441,6 +445,8 @@ export function App() {
         <LobbyView
           authUser={authUser}
           authToken={authToken}
+          authEmail={authEmail}
+          onAuthEmailUpdated={setAuthEmail}
           playerName={playerName}
           onChangePlayerName={handleChangePlayerName}
           decks={decks}

@@ -8,6 +8,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Mail,
   Play,
   RefreshCw,
   Server,
@@ -40,10 +41,13 @@ import {
   type UpdateCheckResult,
 } from "../lib/api";
 import { isSoundEnabled, playSound, setSoundEnabled } from "../lib/sound";
+import { apiUpdateEmail } from "../lib/auth";
 
 interface LobbyViewProps {
   authUser: string | null;
   authToken: string | null;
+  authEmail: string;
+  onAuthEmailUpdated: (email: string) => void;
   playerName: string;
   onChangePlayerName: (name: string) => void;
   decks: DeckList[];
@@ -68,6 +72,8 @@ interface LobbyViewProps {
 export function LobbyView({
   authUser,
   authToken,
+  authEmail,
+  onAuthEmailUpdated,
   playerName,
   onChangePlayerName,
   decks,
@@ -102,6 +108,10 @@ export function LobbyView({
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [uploadsOpen, setUploadsOpen] = useState(false);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [emailDraft, setEmailDraft] = useState(authEmail);
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [emailFeedback, setEmailFeedback] = useState<string | null>(null);
   const showCardUploadBtn = !inLanMode && !!authToken && canAccessCardUploads(authUser);
 
   async function runUpdateCheck(silent = false) {
@@ -201,7 +211,7 @@ export function LobbyView({
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {showCardUploadBtn && (
                   <button
                     type="button"
@@ -210,6 +220,29 @@ export function LobbyView({
                     className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-600/80 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
                   >
                     <Upload className="h-3.5 w-3.5" /> Karten-Upload
+                  </button>
+                )}
+                {!inLanMode && authToken && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailDraft(authEmail);
+                      setEmailFeedback(null);
+                      setEmailModalOpen(true);
+                    }}
+                    title={
+                      authEmail
+                        ? `Reset-E-Mail: ${authEmail} (klicken zum Ändern)`
+                        : "E-Mail für Passwort-Reset hinterlegen"
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                      authEmail
+                        ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/40"
+                        : "border-amber-500/50 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50"
+                    }`}
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    {authEmail ? "Reset-E-Mail ✓" : "Reset-E-Mail setzen"}
                   </button>
                 )}
                 <button
@@ -238,7 +271,7 @@ export function LobbyView({
               <div className="text-xs text-slate-300">
                 <strong className="text-amber-300">Gast-Modus:</strong> Decks werden nur lokal in diesem Browser gespeichert. Erstelle ein Konto für private Cloud-Decks!
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {showCardUploadBtn && (
                   <button
                     type="button"
@@ -247,6 +280,29 @@ export function LobbyView({
                     className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-600/80 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
                   >
                     <Upload className="h-3.5 w-3.5" /> Karten-Upload
+                  </button>
+                )}
+                {!inLanMode && authToken && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailDraft(authEmail);
+                      setEmailFeedback(null);
+                      setEmailModalOpen(true);
+                    }}
+                    title={
+                      authEmail
+                        ? `Reset-E-Mail: ${authEmail} (klicken zum Ändern)`
+                        : "E-Mail für Passwort-Reset hinterlegen"
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                      authEmail
+                        ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/40"
+                        : "border-amber-500/50 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50"
+                    }`}
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    {authEmail ? "Reset-E-Mail ✓" : "Reset-E-Mail setzen"}
                   </button>
                 )}
                 <button
@@ -635,6 +691,88 @@ export function LobbyView({
           authUser={authUser}
           onClose={() => setUploadsOpen(false)}
         />
+      )}
+
+      {/* RECOVERY EMAIL MODAL */}
+      {emailModalOpen && authToken && (
+        <div
+          onClick={() => setEmailModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-base font-black text-white">📧 E-Mail für Passwort-Reset</h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  Wird ausschließlich genutzt, um dir bei vergessenem Passwort einen 6-stelligen Reset-Code zu senden.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEmailModalOpen(false)}
+                className="rounded-lg bg-slate-800 px-2 py-1 text-xs font-bold text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setEmailSaving(true);
+                setEmailFeedback(null);
+                try {
+                  const res = await apiUpdateEmail(authToken, emailDraft);
+                  if (!res.ok) {
+                    setEmailFeedback(`⚠️ ${res.error || "Speichern fehlgeschlagen."}`);
+                  } else {
+                    onAuthEmailUpdated(res.email || "");
+                    setEmailFeedback(
+                      res.email ? `✅ Gespeichert: ${res.email}` : "✅ E-Mail-Adresse entfernt."
+                    );
+                  }
+                } catch {
+                  setEmailFeedback("⚠️ Server nicht erreichbar.");
+                } finally {
+                  setEmailSaving(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <input
+                type="email"
+                value={emailDraft}
+                onChange={(e) => setEmailDraft(e.target.value)}
+                placeholder="name@beispiel.de (leer lassen zum Entfernen)"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                autoFocus
+              />
+              {emailFeedback && (
+                <div className="rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-xs text-slate-200">
+                  {emailFeedback}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEmailModalOpen(false)}
+                  className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-700 cursor-pointer"
+                >
+                  Schließen
+                </button>
+                <button
+                  type="submit"
+                  disabled={emailSaving}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+                >
+                  {emailSaving ? "Speichere..." : "Speichern"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* CHANGELOG MODAL */}

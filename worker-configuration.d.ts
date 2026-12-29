@@ -6,6 +6,9 @@ interface __BaseEnv_Env {
 	GAME_ROOM: DurableObjectNamespace<import("./src/worker/index").GameRoom>;
 	USER_ACCOUNT: DurableObjectNamespace<import("./src/worker/index").UserAccount>;
 	UPLOADS_DB: D1Database;
+	BREVO_API_KEY?: string;
+	BREVO_SENDER_EMAIL?: string;
+	BREVO_SENDER_NAME?: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

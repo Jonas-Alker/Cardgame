@@ -101,6 +101,72 @@ async function ensureUploadsSchema(db: D1Database) {
   uploadsSchemaChecked = true;
 }
 
+function normalizeEmail(raw: string): string | null {
+  const email = raw.trim().toLowerCase();
+  if (!email) return "";
+  if (email.length > 120) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return null;
+  return email;
+}
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!local || !domain) return "***";
+  const prefix = local.length <= 2 ? local[0] : local.slice(0, 2);
+  return `${prefix}***@${domain}`;
+}
+
+async function sendBrevoResetEmail(
+  env: Env,
+  toEmail: string,
+  username: string,
+  code: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const apiKey = (env.BREVO_API_KEY || "").trim();
+  const senderEmail = (env.BREVO_SENDER_EMAIL || "").trim();
+  const senderName = (env.BREVO_SENDER_NAME || "Anime TCG Arena").trim();
+  if (!apiKey || !senderEmail) {
+    return {
+      ok: false,
+      error: "E-Mail-Versand ist auf dem Server noch nicht konfiguriert (BREVO_API_KEY / BREVO_SENDER_EMAIL fehlen).",
+    };
+  }
+
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": apiKey,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: senderName, email: senderEmail },
+      to: [{ email: toEmail, name: username }],
+      subject: "Anime TCG Arena – Dein Passwort-Reset-Code",
+      textContent: `Hallo ${username},\n\ndein 6-stelliger Passwort-Reset-Code für Anime TCG Arena lautet:\n\n${code}\n\nDer Code ist 15 Minuten gültig. Falls du keinen Reset angefordert hast, kannst du diese E-Mail einfach ignorieren.`,
+      htmlContent: `
+        <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#0f172a;color:#e2e8f0;border-radius:16px;">
+          <h2 style="margin:0 0 8px;color:#fff;">Anime TCG Arena</h2>
+          <p style="margin:0 0 16px;color:#94a3b8;font-size:14px;">Hallo <strong>${username.replace(/[<>&"]/g, "")}</strong>, hier ist dein Code zum Zurücksetzen deines Passworts:</p>
+          <div style="font-size:32px;font-weight:900;letter-spacing:8px;text-align:center;padding:16px;background:#1e293b;border:1px solid #6366f1;border-radius:12px;color:#a5b4fc;margin:16px 0;">
+            ${code}
+          </div>
+          <p style="margin:12px 0 0;color:#94a3b8;font-size:12px;">Dieser Code ist <strong>15 Minuten</strong> gültig. Falls du keinen Passwort-Reset angefordert hast, ignoriere diese Nachricht einfach.</p>
+        </div>
+      `,
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    return {
+      ok: false,
+      error: `E-Mail-Versand über Brevo fehlgeschlagen (${res.status}): ${errText.slice(0, 140)}`,
+    };
+  }
+  return { ok: true };
+}
+
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -211,7 +277,7 @@ export default {
     // ==================== PRIVATE USER ACCOUNT & DECK API ====================
     if (url.pathname === "/api/auth/register" && request.method === "POST") {
       try {
-        const body = (await request.json()) as { username?: string; password?: string };
+        const body = (await request.json()) as { username?: string; password?: string; email?: string };
         const user = normalizeUsername(body.username || "");
         if (!user) {
           return jsonCors(
@@ -223,9 +289,71 @@ export default {
         if (password.length < 4 || password.length > 100) {
           return jsonCors({ ok: false, error: "Passwort/PIN muss mindestens 4 Zeichen lang sein." }, 400);
         }
+        const email = normalizeEmail(String(body.email || ""));
+        if (email === null) {
+          return jsonCors({ ok: false, error: "Ungültige E-Mail-Adresse." }, 400);
+        }
         const stub = env.USER_ACCOUNT.getByName(user.key);
-        const result = await stub.register(user.display, user.key, password);
+        const result = await stub.register(user.display, user.key, password, email);
         return jsonCors(result, result.ok ? 201 : 409);
+      } catch {
+        return jsonCors({ ok: false, error: "Ungültige Anfrage." }, 400);
+      }
+    }
+
+    if (url.pathname === "/api/auth/email" && request.method === "POST") {
+      const auth = extractBearerToken(request);
+      if (!auth) return jsonCors({ ok: false, error: "Bitte zuerst anmelden." }, 401);
+      try {
+        const body = (await request.json()) as { email?: string };
+        const email = normalizeEmail(String(body.email || ""));
+        if (email === null) {
+          return jsonCors({ ok: false, error: "Bitte eine gültige E-Mail-Adresse eingeben (oder leer lassen zum Entfernen)." }, 400);
+        }
+        const stub = env.USER_ACCOUNT.getByName(auth.usernameKey);
+        const result = await stub.setEmail(auth.token, email);
+        return jsonCors(result, result.ok ? 200 : 401);
+      } catch {
+        return jsonCors({ ok: false, error: "Ungültige Anfrage." }, 400);
+      }
+    }
+
+    if (url.pathname === "/api/auth/forgot-password" && request.method === "POST") {
+      try {
+        const body = (await request.json()) as { username?: string };
+        const user = normalizeUsername(body.username || "");
+        if (!user) {
+          return jsonCors({ ok: false, error: "Bitte deinen Benutzernamen eingeben." }, 400);
+        }
+        const stub = env.USER_ACCOUNT.getByName(user.key);
+        const created = await stub.createPasswordReset();
+        if (!created.ok) {
+          return jsonCors({ ok: false, error: created.error }, created.status);
+        }
+        const sent = await sendBrevoResetEmail(env, created.email, created.username, created.code);
+        if (!sent.ok) {
+          return jsonCors({ ok: false, error: sent.error }, 502);
+        }
+        return jsonCors({ ok: true, maskedEmail: maskEmail(created.email) });
+      } catch {
+        return jsonCors({ ok: false, error: "Passwort-Reset fehlgeschlagen." }, 400);
+      }
+    }
+
+    if (url.pathname === "/api/auth/reset-password" && request.method === "POST") {
+      try {
+        const body = (await request.json()) as { username?: string; code?: string; newPassword?: string };
+        const user = normalizeUsername(body.username || "");
+        if (!user) {
+          return jsonCors({ ok: false, error: "Ungültiger Benutzername." }, 400);
+        }
+        const newPassword = String(body.newPassword || "");
+        if (newPassword.length < 4 || newPassword.length > 100) {
+          return jsonCors({ ok: false, error: "Neues Passwort/PIN muss mindestens 4 Zeichen lang sein." }, 400);
+        }
+        const stub = env.USER_ACCOUNT.getByName(user.key);
+        const result = await stub.resetPasswordWithCode(user.key, String(body.code || ""), newPassword);
+        return jsonCors(result, result.ok ? 200 : 400);
       } catch {
         return jsonCors({ ok: false, error: "Ungültige Anfrage." }, 400);
       }

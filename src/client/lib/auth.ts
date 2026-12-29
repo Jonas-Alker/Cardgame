@@ -15,16 +15,60 @@ export function saveAuthToken(token: string | null) {
 export interface AuthResponse {
   ok: boolean;
   username?: string;
+  email?: string;
   token?: string;
   decks?: DeckList[];
   error?: string;
 }
 
-export async function apiRegister(username: string, password: string): Promise<AuthResponse> {
+export async function apiRegister(
+  username: string,
+  password: string,
+  email = ""
+): Promise<AuthResponse> {
   const res = await fetch(apiUrl("/api/auth/register"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, email }),
+  });
+  return (await res.json()) as AuthResponse;
+}
+
+export async function apiUpdateEmail(
+  token: string,
+  email: string
+): Promise<{ ok: boolean; email?: string; error?: string }> {
+  const res = await fetch(apiUrl("/api/auth/email"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ email }),
+  });
+  return (await res.json()) as { ok: boolean; email?: string; error?: string };
+}
+
+export async function apiForgotPassword(
+  username: string
+): Promise<{ ok: boolean; maskedEmail?: string; error?: string }> {
+  const res = await fetch(apiUrl("/api/auth/forgot-password"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username }),
+  });
+  return (await res.json()) as { ok: boolean; maskedEmail?: string; error?: string };
+}
+
+export async function apiResetPassword(
+  username: string,
+  code: string,
+  newPassword: string
+): Promise<AuthResponse> {
+  const res = await fetch(apiUrl("/api/auth/reset-password"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, code, newPassword }),
   });
   return (await res.json()) as AuthResponse;
 }

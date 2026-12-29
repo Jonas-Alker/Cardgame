@@ -4,6 +4,8 @@ import { STARTER_DECKS } from "../shared/starter-decks";
 import type { DeckList } from "../shared/types";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+const RESET_CODE_TTL_MS = 1000 * 60 * 15; // 15 minutes
+const RESET_COOLDOWN_MS = 1000 * 60; // 60 seconds between emails per account
 const PBKDF2_ITERATIONS = 100_000;
 
 function toHex(bytes: Uint8Array): string {
@@ -85,8 +87,33 @@ export class UserAccount extends DurableObject<Env> {
           equip_deck_json TEXT NOT NULL,
           updated_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS account_meta (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          email TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS password_resets (
+          code_hash TEXT PRIMARY KEY,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0
+        );
       `);
     });
+  }
+
+  private getEmailInternal(): string {
+    const rows = this.ctx.storage.sql
+      .exec<{ email: string }>("SELECT email FROM account_meta WHERE id = 1")
+      .toArray();
+    return rows[0]?.email ?? "";
+  }
+
+  private setEmailInternal(email: string) {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO account_meta (id, email) VALUES (1, ?)
+       ON CONFLICT(id) DO UPDATE SET email = excluded.email`,
+      email
+    );
   }
 
   private getAccountRow() {
@@ -143,8 +170,9 @@ export class UserAccount extends DurableObject<Env> {
   async register(
     username: string,
     usernameKey: string,
-    password: string
-  ): Promise<{ ok: true; username: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
+    password: string,
+    email = ""
+  ): Promise<{ ok: true; username: string; email: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
     const existing = this.getAccountRow();
     if (existing) {
       return { ok: false, error: "Dieser Benutzername ist bereits vergeben." };
@@ -162,6 +190,11 @@ export class UserAccount extends DurableObject<Env> {
       now
     );
 
+    const cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail) {
+      this.setEmailInternal(cleanEmail);
+    }
+
     // Seed private starter decks for the new account
     for (let i = 0; i < STARTER_DECKS.length; i++) {
       const d = STARTER_DECKS[i];
@@ -176,13 +209,13 @@ export class UserAccount extends DurableObject<Env> {
     }
 
     const token = await this.issueSession(usernameKey);
-    return { ok: true, username, token, decks: this.listDecksInternal() };
+    return { ok: true, username, email: cleanEmail, token, decks: this.listDecksInternal() };
   }
 
   async login(
     usernameKey: string,
     password: string
-  ): Promise<{ ok: true; username: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
+  ): Promise<{ ok: true; username: string; email: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
     const acc = this.getAccountRow();
     if (!acc) {
       return { ok: false, error: "Benutzername oder Passwort/PIN falsch." };
@@ -194,15 +227,134 @@ export class UserAccount extends DurableObject<Env> {
     }
 
     const token = await this.issueSession(usernameKey);
-    return { ok: true, username: acc.username, token, decks: this.listDecksInternal() };
+    return { ok: true, username: acc.username, email: this.getEmailInternal(), token, decks: this.listDecksInternal() };
   }
 
-  async me(token: string): Promise<{ ok: true; username: string; decks: DeckList[] } | { ok: false; error: string }> {
+  async me(
+    token: string
+  ): Promise<{ ok: true; username: string; email: string; decks: DeckList[] } | { ok: false; error: string }> {
     const acc = this.getAccountRow();
     if (!acc || !(await this.verifyToken(token))) {
       return { ok: false, error: "Nicht angemeldet oder Sitzung abgelaufen." };
     }
-    return { ok: true, username: acc.username, decks: this.listDecksInternal() };
+    return { ok: true, username: acc.username, email: this.getEmailInternal(), decks: this.listDecksInternal() };
+  }
+
+  async setEmail(
+    token: string,
+    email: string
+  ): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
+    if (!(await this.verifyToken(token))) {
+      return { ok: false, error: "Nicht autorisiert." };
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    this.setEmailInternal(cleanEmail);
+    return { ok: true, email: cleanEmail };
+  }
+
+  async createPasswordReset(): Promise<
+    | { ok: true; username: string; email: string; code: string }
+    | { ok: false; error: string; status: number }
+  > {
+    const acc = this.getAccountRow();
+    if (!acc) {
+      return { ok: false, error: "Kein Konto mit diesem Benutzernamen gefunden.", status: 404 };
+    }
+    const email = this.getEmailInternal();
+    if (!email) {
+      return {
+        ok: false,
+        error: "Für dieses Konto wurde noch keine E-Mail-Adresse hinterlegt.",
+        status: 400,
+      };
+    }
+
+    const now = Date.now();
+    this.ctx.storage.sql.exec("DELETE FROM password_resets WHERE expires_at < ?", now);
+    const recent = this.ctx.storage.sql
+      .exec<{ created_at: number }>("SELECT created_at FROM password_resets ORDER BY created_at DESC LIMIT 1")
+      .toArray();
+    if (recent.length > 0 && now - recent[0].created_at < RESET_COOLDOWN_MS) {
+      const waitSec = Math.ceil((RESET_COOLDOWN_MS - (now - recent[0].created_at)) / 1000);
+      return {
+        ok: false,
+        error: `Bitte warte noch ${waitSec} Sekunden, bevor du einen neuen Code anforderst.`,
+        status: 429,
+      };
+    }
+
+    // Generate cryptographically secure 6-digit numeric code (100000..999999)
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    const code = String(100000 + (arr[0] % 900000));
+    const codeHash = await sha256Hex(code);
+
+    this.ctx.storage.sql.exec("DELETE FROM password_resets");
+    this.ctx.storage.sql.exec(
+      "INSERT INTO password_resets (code_hash, created_at, expires_at, attempts) VALUES (?, ?, ?, 0)",
+      codeHash,
+      now,
+      now + RESET_CODE_TTL_MS
+    );
+
+    return { ok: true, username: acc.username, email, code };
+  }
+
+  async resetPasswordWithCode(
+    usernameKey: string,
+    code: string,
+    newPassword: string
+  ): Promise<{ ok: true; username: string; email: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
+    const acc = this.getAccountRow();
+    if (!acc) {
+      return { ok: false, error: "Ungültiger Benutzername oder Code." };
+    }
+    const cleanCode = code.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return { ok: false, error: "Bitte den 6-stelligen Zahlencode aus der E-Mail eingeben." };
+    }
+    const now = Date.now();
+    this.ctx.storage.sql.exec("DELETE FROM password_resets WHERE expires_at < ?", now);
+    const rows = this.ctx.storage.sql
+      .exec<{ code_hash: string; attempts: number }>(
+        "SELECT code_hash, attempts FROM password_resets ORDER BY created_at DESC LIMIT 1"
+      )
+      .toArray();
+    if (rows.length === 0) {
+      return { ok: false, error: "Kein aktiver Reset-Code vorhanden oder Code abgelaufen. Bitte neuen Code anfordern." };
+    }
+    if (rows[0].attempts >= 5) {
+      this.ctx.storage.sql.exec("DELETE FROM password_resets");
+      return { ok: false, error: "Zu viele Fehlversuche – Code wurde gesperrt. Bitte neuen Code anfordern." };
+    }
+
+    const candidateHash = await sha256Hex(cleanCode);
+    if (!constantTimeEqual(fromHex(candidateHash), fromHex(rows[0].code_hash))) {
+      this.ctx.storage.sql.exec(
+        "UPDATE password_resets SET attempts = attempts + 1 WHERE code_hash = ?",
+        rows[0].code_hash
+      );
+      return { ok: false, error: "Falscher Reset-Code." };
+    }
+
+    const saltHex = randomHex(16);
+    const passwordHash = await hashPassword(newPassword, saltHex);
+    this.ctx.storage.sql.exec(
+      "UPDATE account SET salt_hex = ?, password_hash = ? WHERE id = 1",
+      saltHex,
+      passwordHash
+    );
+    this.ctx.storage.sql.exec("DELETE FROM password_resets");
+    this.ctx.storage.sql.exec("DELETE FROM sessions");
+
+    const token = await this.issueSession(usernameKey);
+    return {
+      ok: true,
+      username: acc.username,
+      email: this.getEmailInternal(),
+      token,
+      decks: this.listDecksInternal(),
+    };
   }
 
   async logout(token: string): Promise<{ ok: true }> {
