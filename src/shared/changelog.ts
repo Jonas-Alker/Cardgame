@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.10",
+    title: "Bugfixes (RedRacer): Tenryu no Hoko Direktangriff & freie Zonenwahl bei Effekt-Beschwörungen",
+    tag: "Bugfix",
+    changes: [
+      "Moves mit „greift gegenüberliegenden Charakter an“ (z. B. Wendys „Tenryu no Hoko“, Gajeels „Tetsuryu no Hoko“, Star Dress „Erdwelle“) können jetzt keinen direkten Angriff mehr ausführen – steht gegenüber kein Charakter, kann der Angriff nicht genutzt werden.",
+      "Effekt-Beschwörungen (z. B. „Tor des gefallenen Engels“, „Sekke Shooting Star“, „Komm in meinen Orden!“, „Edo Tensei“, „Menschenmarionette“ & „Shintenshin no Jutsu“) öffnen jetzt bei mehreren freien Charakterzonen ein Zonen-Auswahlfenster (Zone 1–4 inkl. Anzeige, welcher Gegner gegenübersteht).",
+    ],
+  },
+  {
     version: "0.6.9",
     title: "Smart Auto-Pass als Standard (Reaktionsfenster nur bei möglicher Reaktion)",
     tag: "Komfort",

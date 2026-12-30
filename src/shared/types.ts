@@ -412,7 +412,8 @@ export interface PendingChoice {
     | "TAKEMICHI_PEEK"
     | "GRAY_ICED_SHELL_TARGET"
     | "FRANKY_BOUNCE_TARGET"
-    | "MOMOBAMI_SWAP_HAND";
+    | "MOMOBAMI_SWAP_HAND"
+    | "PICK_SUMMON_ZONE";
   options: ChoiceOption[];
   allowTextInput?: boolean;
   context?: Record<string, unknown>;

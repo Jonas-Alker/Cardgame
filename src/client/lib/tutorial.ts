@@ -945,7 +945,7 @@ export function getTutorialCoach(
 
         const hasAnyOpp = opp.characters.some(Boolean);
         if (!hasAnyOpp) {
-          if (!ch.cannotDirectAttack) {
+          if (!ch.cannotDirectAttack && !m.hitsOpposite) {
             return {
               charZone: cz,
               moveIndex: mi,

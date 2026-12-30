@@ -1,6 +1,6 @@
 {
   "name": "anime-tcg-arena",
-  "version": "0.6.9",
+  "version": "0.6.10",
   "description": "Anime TCG Arena – Online Multiplayer Trading Card Game",
   "private": true,
   "type": "module",

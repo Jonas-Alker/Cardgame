@@ -2928,10 +2928,13 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
     }
   } else if (name === "Shintenshin no Jutsu" && link.targetSeat === opp && typeof link.targetZone === "number") {
     const victim = state.players[opp].characters[link.targetZone];
-    const openZ = state.players[seat].characters.findIndex((c) => c === null);
-    if (!victim || openZ === -1) {
+    const emptyZones = state.players[seat].characters
+      .map((c, idx) => (c === null ? idx : -1))
+      .filter((idx) => idx !== -1);
+    if (!victim || emptyZones.length === 0) {
       addLog(state, seat, `Shintenshin no Jutsu: Kein gültiges Ziel oder keine freie Charakterzone.`, "info");
-    } else {
+    } else if (emptyZones.length === 1) {
+      const openZ = emptyZones[0];
       state.players[opp].characters[link.targetZone] = null;
       victim.cannotDirectAttack = true;
       victim.cannotPayHp = true;
@@ -2945,6 +2948,30 @@ function resolveItemLink(state: GameState, link: ChainLink, rng: RngFn) {
         `🧠 Shintenshin no Jutsu: ${state.players[seat].name} übernimmt ${getCard(victim.cardId).name} in Zone ${openZ + 1}! (Keine direkten Angriffe, keine HP-Zahlung, Fähigkeit deaktiviert)`,
         "action"
       );
+    } else {
+      const oppPlayer = state.players[opp];
+      setChoice(state, {
+        seat,
+        title: `Zone wählen: ${getCard(victim.cardId).name} übernehmen`,
+        subtitle: "Wähle die freie Charakterzone (1–4), in die du den übernommenen Charakter legen möchtest:",
+        cardId: victim.cardId,
+        kind: "PICK_SUMMON_ZONE",
+        options: emptyZones.map((z) => {
+          const facing = oppPlayer.characters[z];
+          return {
+            id: String(z),
+            label: `Zone ${z + 1}`,
+            description: facing
+              ? `Gegenüber: ${getCard(facing.cardId).name} (${facing.currentHp} HP)`
+              : "Gegenüber: frei",
+          };
+        }),
+        context: {
+          mode: "steal",
+          sourceSeat: opp,
+          sourceZone: link.targetZone,
+        },
+      });
     }
   } else if (name === "Menschenmarionette") {
     const oppGrave = state.players[opp].graveyard.filter((g) => {
@@ -5070,6 +5097,12 @@ function applyActionCore(
 
       if (action.targetZone === "DIRECT") {
         if (!move.isAttack) return { ok: false, error: "Nur Angriffe können den Gegner direkt angreifen." };
+        if (move.hitsOpposite) {
+          return {
+            ok: false,
+            error: `"${move.name}" greift immer den gegenüberliegenden Charakter (Zone ${action.charZone + 1}) an – ein direkter Angriff ist nicht möglich!`,
+          };
+        }
         if (
           char.cannotDirectAttack ||
           player.characters.some((c) => c !== null && c.cannotDirectAttack && c.summonedTurn === state.turnNumber)
@@ -5770,7 +5803,9 @@ function applyActionCore(
 
             const def = getCard(found.cardId);
             if ((dest === "field" || dest === "field_no_attack" || payLpSummon) && def.kind === "character") {
-              const openZ = player.characters.findIndex((c) => c === null);
+              const emptyZones = player.characters
+                .map((c, idx) => (c === null ? idx : -1))
+                .filter((idx) => idx !== -1);
               const permaOk = canSummonUnderBoardPermas(state, seat, def).ok;
               if (player.cannotSummonThisTurn) {
                 player.handM.push(found);
@@ -5778,7 +5813,8 @@ function applyActionCore(
               } else if (!permaOk) {
                 player.handM.push(found);
                 addLog(state, seat, `Attribut-Regel aktiv (Gildenkrieg/Bunte Truppe): "${def.name}" stattdessen auf die Hand.`, "info");
-              } else if (openZ !== -1) {
+              } else if (emptyZones.length === 1) {
+                const openZ = emptyZones[0];
                 if (payLpSummon) reduceLp(state, seat, 1, "Komm in meinen Orden! (Yami-Bonus)");
                 const ch = createBoardCharacter(found, state.turnNumber);
                 if (dest === "field_no_attack") {
@@ -5786,6 +5822,35 @@ function applyActionCore(
                 }
                 player.characters[openZ] = ch;
                 addLog(state, seat, `Deck-Suche: "${def.name}" direkt in Zone ${openZ + 1} beschworen!`, "action");
+              } else if (emptyZones.length > 1) {
+                const oppPlayer = state.players[otherSeat(seat)];
+                setChoice(state, {
+                  seat,
+                  title: `Zone wählen: ${def.name} beschwören`,
+                  subtitle: `Wähle die freie Charakterzone (1–4) für "${def.name}":`,
+                  cardId: found.cardId,
+                  kind: "PICK_SUMMON_ZONE",
+                  options: emptyZones.map((z) => {
+                    const facing = oppPlayer.characters[z];
+                    return {
+                      id: String(z),
+                      label: `Zone ${z + 1}`,
+                      description: facing
+                        ? `Gegenüber: ${getCard(facing.cardId).name} (${facing.currentHp} HP)`
+                        : "Gegenüber: frei",
+                    };
+                  }),
+                  context: {
+                    mode: "summon",
+                    instanceId: found.instanceId,
+                    cardId: found.cardId,
+                    owner: found.owner,
+                    noAttack: dest === "field_no_attack",
+                    payLpSummon,
+                    logPrefix: "Deck-Suche",
+                  },
+                });
+                return { ok: true };
               } else {
                 player.handM.push(found);
                 addLog(state, seat, `Keine freie Zone – "${def.name}" stattdessen auf die Hand genommen.`, "info");
@@ -5802,8 +5867,10 @@ function applyActionCore(
 
         case "GRAVE_SUMMON": {
           const idx = player.graveyard.findIndex((c) => c.instanceId === action.optionId);
-          const openZ = player.characters.findIndex((c) => c === null);
-          if (idx !== -1 && openZ !== -1) {
+          const emptyZones = player.characters
+            .map((c, i) => (c === null ? i : -1))
+            .filter((i) => i !== -1);
+          if (idx !== -1 && emptyZones.length > 0) {
             const candidate = player.graveyard[idx];
             const def = getCharacterCard(candidate.cardId);
             if (player.cannotSummonThisTurn) {
@@ -5812,8 +5879,39 @@ function applyActionCore(
               addLog(state, seat, `Attribut-Regel aktiv (Gildenkrieg/Bunte Truppe): "${def.name}" kann nicht beschworen werden.`, "info");
             } else {
               const [found] = player.graveyard.splice(idx, 1);
-              player.characters[openZ] = createBoardCharacter(found, state.turnNumber, "Edo Tensei");
-              addLog(state, seat, `Edo Tensei beschwört "${getCard(found.cardId).name}" vom Friedhof in Zone ${openZ + 1}!`, "action");
+              if (emptyZones.length === 1) {
+                const openZ = emptyZones[0];
+                player.characters[openZ] = createBoardCharacter(found, state.turnNumber, "Edo Tensei");
+                addLog(state, seat, `Edo Tensei beschwört "${getCard(found.cardId).name}" vom Friedhof in Zone ${openZ + 1}!`, "action");
+              } else {
+                const oppPlayer = state.players[otherSeat(seat)];
+                setChoice(state, {
+                  seat,
+                  title: `Zone wählen: ${getCard(found.cardId).name} (Edo Tensei)`,
+                  subtitle: `Wähle die freie Charakterzone (1–4) für "${getCard(found.cardId).name}":`,
+                  cardId: found.cardId,
+                  kind: "PICK_SUMMON_ZONE",
+                  options: emptyZones.map((z) => {
+                    const facing = oppPlayer.characters[z];
+                    return {
+                      id: String(z),
+                      label: `Zone ${z + 1}`,
+                      description: facing
+                        ? `Gegenüber: ${getCard(facing.cardId).name} (${facing.currentHp} HP)`
+                        : "Gegenüber: frei",
+                    };
+                  }),
+                  context: {
+                    mode: "summon",
+                    instanceId: found.instanceId,
+                    cardId: found.cardId,
+                    owner: found.owner,
+                    note: "Edo Tensei",
+                    logPrefix: "Edo Tensei",
+                  },
+                });
+                return { ok: true };
+              }
             }
           }
           finishChainOrAdvance(state, rng);
@@ -6048,22 +6146,105 @@ function applyActionCore(
           const oppS = Number(ctx.oppSeat) as PlayerSeat;
           const oppP = state.players[oppS];
           const idx = oppP.graveyard.findIndex((c) => c.instanceId === action.optionId);
-          const openZ = player.characters.findIndex((c) => c === null);
-          if (idx !== -1 && openZ !== -1 && !player.cannotSummonThisTurn) {
+          const emptyZones = player.characters
+            .map((c, i) => (c === null ? i : -1))
+            .filter((i) => i !== -1);
+          if (idx !== -1 && emptyZones.length > 0 && !player.cannotSummonThisTurn) {
             const candidate = oppP.graveyard[idx];
             const cDef = getCharacterCard(candidate.cardId);
             if (!cDef || canSummonUnderBoardPermas(state, seat, cDef).ok) {
               const [found] = oppP.graveyard.splice(idx, 1);
-              const puppet = createBoardCharacter(found, state.turnNumber, "Menschenmarionette");
-              puppet.cannotDirectAttack = true;
-              puppet.cannotPayHp = true;
-              player.characters[openZ] = puppet;
-              addLog(
-                state,
-                seat,
-                `🧵 Menschenmarionette beschwört "${getCard(found.cardId).name}" vom gegnerischen Friedhof in Zone ${openZ + 1}!`,
-                "action"
-              );
+              if (emptyZones.length === 1) {
+                const openZ = emptyZones[0];
+                const puppet = createBoardCharacter(found, state.turnNumber, "Menschenmarionette");
+                puppet.cannotDirectAttack = true;
+                puppet.cannotPayHp = true;
+                player.characters[openZ] = puppet;
+                addLog(
+                  state,
+                  seat,
+                  `🧵 Menschenmarionette beschwört "${getCard(found.cardId).name}" vom gegnerischen Friedhof in Zone ${openZ + 1}!`,
+                  "action"
+                );
+              } else {
+                setChoice(state, {
+                  seat,
+                  title: `Zone wählen: ${getCard(found.cardId).name} (Menschenmarionette)`,
+                  subtitle: `Wähle die freie Charakterzone (1–4) für "${getCard(found.cardId).name}":`,
+                  cardId: found.cardId,
+                  kind: "PICK_SUMMON_ZONE",
+                  options: emptyZones.map((z) => {
+                    const facing = oppP.characters[z];
+                    return {
+                      id: String(z),
+                      label: `Zone ${z + 1}`,
+                      description: facing
+                        ? `Gegenüber: ${getCard(facing.cardId).name} (${facing.currentHp} HP)`
+                        : "Gegenüber: frei",
+                    };
+                  }),
+                  context: {
+                    mode: "summon",
+                    instanceId: found.instanceId,
+                    cardId: found.cardId,
+                    owner: found.owner,
+                    note: "Menschenmarionette",
+                    cannotDirectAttack: true,
+                    cannotPayHp: true,
+                    logPrefix: "🧵 Menschenmarionette",
+                  },
+                });
+                return { ok: true };
+              }
+            }
+          }
+          finishChainOrAdvance(state, rng);
+          return { ok: true };
+        }
+
+        case "PICK_SUMMON_ZONE": {
+          const chosenZone = Number(action.optionId);
+          const fallbackZ = player.characters.findIndex((c) => c === null);
+          const targetZ =
+            chosenZone >= 0 && chosenZone < 4 && player.characters[chosenZone] === null ? chosenZone : fallbackZ;
+          const mode = String(ctx.mode || "summon");
+          if (targetZ !== -1) {
+            if (mode === "steal") {
+              const srcSeat = Number(ctx.sourceSeat) as PlayerSeat;
+              const srcZone = Number(ctx.sourceZone);
+              const victim = state.players[srcSeat].characters[srcZone];
+              if (victim) {
+                state.players[srcSeat].characters[srcZone] = null;
+                victim.cannotDirectAttack = true;
+                victim.cannotPayHp = true;
+                victim.abilityDisabled = true;
+                victim.summonedTurn = state.turnNumber;
+                victim.notes = victim.notes ? `${victim.notes}, Shintenshin` : "Shintenshin";
+                player.characters[targetZ] = victim;
+                addLog(
+                  state,
+                  seat,
+                  `🧠 Shintenshin no Jutsu: ${player.name} übernimmt ${getCard(victim.cardId).name} in Zone ${targetZ + 1}!`,
+                  "action"
+                );
+              }
+            } else {
+              const inst: CardInstance = {
+                instanceId: String(ctx.instanceId),
+                cardId: String(ctx.cardId),
+                owner: Number(ctx.owner) as PlayerSeat,
+              };
+              const def = getCard(inst.cardId);
+              if (ctx.payLpSummon) reduceLp(state, seat, 1, "Komm in meinen Orden! (Yami-Bonus)");
+              const ch = createBoardCharacter(inst, state.turnNumber, ctx.note ? String(ctx.note) : "");
+              if (ctx.noAttack) {
+                ch.timedEffects.push({ kind: "NO_ATTACK", expiresAfterTurn: state.turnNumber });
+              }
+              if (ctx.cannotDirectAttack) ch.cannotDirectAttack = true;
+              if (ctx.cannotPayHp) ch.cannotPayHp = true;
+              player.characters[targetZ] = ch;
+              const prefix = ctx.logPrefix ? String(ctx.logPrefix) : "Effekt-Beschwörung";
+              addLog(state, seat, `${prefix}: "${def.name}" in Zone ${targetZ + 1} beschworen!`, "action");
             }
           }
           finishChainOrAdvance(state, rng);

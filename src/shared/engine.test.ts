@@ -690,6 +690,15 @@ describe("Paket B: Interactive Choices, Deck/Grave Searches & Semicolon Costs", 
         optionId: "grave-naruto",
       }).ok
     ).toBe(true);
+    // Now asks which free zone (1-4) to place Naruto into!
+    expect(state.pendingChoice?.kind).toBe("PICK_SUMMON_ZONE");
+    expect(
+      applyAction(state, 0, {
+        type: "RESOLVE_CHOICE",
+        choiceId: state.pendingChoice!.id,
+        optionId: "0",
+      }).ok
+    ).toBe(true);
     expect(state.players[0].characters[0]?.cardId).toBe(naruto.id);
   });
 });
@@ -1603,5 +1612,66 @@ describe("v0.4.4 Bug Report Fixes (Black Slash, Charmy, Sanji Skywalk & Non-Atta
     applyAction(state, 1, { type: "PASS_PRIORITY" });
     applyAction(state, 0, { type: "PASS_PRIORITY" });
     expect(state.players[1].characters[1]?.currentHp).toBe(50);
+  });
+
+  it("RedRacer v0.6.10 fixes: Tenryu no Hoko blocks direct attacks & effect summons let player pick free zone", () => {
+    const state = setupStartedGame();
+    advanceToTurn1Main(state);
+
+    // 1. Effect Summon ("Tor des gefallenen Engels"): when multiple zones are free, opens PICK_SUMMON_ZONE!
+    const tor = CARD_BY_NAME.get("tor des gefallenen engels")!;
+    const noelle = CARD_BY_NAME.get("noelle")!; // Wasser (matches chosen attributes in setupStartedGame)
+    state.players[0].handM.push({ instanceId: "tor-610", cardId: tor.id, owner: 0 });
+    state.players[0].mainDeck.push({ instanceId: "noelle-610", cardId: noelle.id, owner: 0 });
+
+    expect(
+      applyAction(state, 0, { type: "PLAY_ITEM", instanceId: "tor-610", fromHand: "M", itemZone: 0 }).ok
+    ).toBe(true);
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+    applyAction(state, 0, { type: "PASS_PRIORITY" });
+    expect(state.pendingChoice?.kind).toBe("DECK_SEARCH");
+    const noelleOpt = state.pendingChoice!.options.find((o) => o.cardId === noelle.id)!;
+    expect(noelleOpt).toBeTruthy();
+    expect(
+      applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: noelleOpt.id }).ok
+    ).toBe(true);
+
+    // Must ask player which free zone (1-4) to place Noelle in!
+    expect(state.pendingChoice?.kind).toBe("PICK_SUMMON_ZONE");
+    expect(state.pendingChoice!.options.length).toBe(4);
+    expect(
+      applyAction(state, 0, { type: "RESOLVE_CHOICE", choiceId: state.pendingChoice!.id, optionId: "2" }).ok
+    ).toBe(true);
+    expect(state.players[0].characters[0]).toBeNull();
+    expect(state.players[0].characters[2]?.cardId).toBe(noelle.id);
+
+    // 2. Wendy's Tenryu no Hoko (hitsOpposite) CANNOT direct-attack even when opponent has 0 characters!
+    state.turnNumber = 3;
+    state.players[0].characters[1] = makeBoardChar(state, 0, "Wendy", "wendy-610");
+    state.players[1].characters = [null, null, null, null];
+    applyAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" });
+    applyAction(state, 1, { type: "PASS_PRIORITY" });
+
+    const directRes = applyAction(state, 0, {
+      type: "USE_MOVE",
+      charZone: 1,
+      moveIndex: 0, // Tenryu no Hoko
+      targetSeat: 1,
+      targetZone: "DIRECT",
+    });
+    expect(directRes.ok).toBe(false);
+    expect(directRes.error).toContain("direkter Angriff ist nicht möglich");
+
+    // And Wendy CAN still hit an enemy standing directly opposite in Zone 2 (index 1)!
+    state.players[1].characters[1] = makeBoardChar(state, 1, "Leone", "leone-opp");
+    expect(
+      applyAction(state, 0, {
+        type: "USE_MOVE",
+        charZone: 1,
+        moveIndex: 0,
+        targetSeat: 1,
+        targetZone: 1,
+      }).ok
+    ).toBe(true);
   });
 });

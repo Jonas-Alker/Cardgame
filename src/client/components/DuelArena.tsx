@@ -2590,19 +2590,14 @@ export function DuelArena({
                   </button>
                 )}
               </div>
-            ) : pending?.kind === "USE_MOVE" ? (
-              <div className="rounded-xl border border-rose-500/60 bg-rose-950/40 p-2.5 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-rose-200">⚔️ Move-Ziel auswählen</span>
-                  <button
-                    onClick={() => setPending(null)}
-                    className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 cursor-pointer"
-                  >
-                    Abbrechen
-                  </button>
-                </div>
-                <p className="text-[11px] text-slate-300">👉 Klicke auf den Ziel-Charakter auf dem Feld.</p>
-                {canCharacterAttackDirect({
+            ) : pending?.kind === "USE_MOVE" ? (() => {
+              const pendingAtkChar = me.characters[pending.charZone];
+              const pendingAtkMove = pendingAtkChar ? getCharacterMoves(pendingAtkChar)[pending.moveIndex] : null;
+              const oppOnly = !!pendingAtkMove?.hitsOpposite;
+              const canDirectNow =
+                !!pendingAtkMove?.isAttack &&
+                !oppOnly &&
+                canCharacterAttackDirect({
                   ...opp,
                   deckList: null,
                   mainDeck: [],
@@ -2613,7 +2608,24 @@ export function DuelArena({
                   kuromeKilledThisRound: [],
                   roterFadenMillUsedTurn: -1,
                   interactedAnyThisTurn: false,
-                }) && (
+                });
+              return (
+              <div className="rounded-xl border border-rose-500/60 bg-rose-950/40 p-2.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-rose-200">⚔️ Move-Ziel auswählen</span>
+                  <button
+                    onClick={() => setPending(null)}
+                    className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 cursor-pointer"
+                  >
+                    Abbrechen
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  {oppOnly
+                    ? `👉 „${pendingAtkMove?.name}“ greift immer den gegenüberliegenden Charakter (Zone ${pending.charZone + 1}) an – direkter Angriff ist nicht möglich.`
+                    : "👉 Klicke auf den Ziel-Charakter auf dem Feld."}
+                </p>
+                {canDirectNow && (
                   <button
                     onClick={() => {
                       onAction({
@@ -2633,7 +2645,8 @@ export function DuelArena({
                   </button>
                 )}
               </div>
-            ) : pending?.kind === "SWAP_CHAR" ? (
+              );
+            })() : pending?.kind === "SWAP_CHAR" ? (
               <div className="rounded-xl border border-amber-500/60 bg-amber-950/40 p-2.5 flex items-center justify-between text-xs">
                 <span className="font-bold text-amber-200">🔄 Ziel-Zone auf derselben Seite klicken</span>
                 <button
