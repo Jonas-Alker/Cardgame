@@ -1339,7 +1339,7 @@ export function DuelArena({
                   <div className="rounded-xl border border-rose-500/35 bg-rose-950/25 p-3 space-y-1">
                     <div className="font-extrabold text-rose-200">❤️ 6 Lebenspunkte (LP)</div>
                     <p className="text-[11px] text-slate-300 leading-relaxed">
-                      Jeder zerstörte gegnerische Charakter und jeder direkte Angriff zieht 1 LP ab. Wer zuerst <strong>0 LP</strong> erreicht, verliert.
+                      Räume das gegnerische Feld frei: Jeder <strong>direkte Angriff</strong> (und manche Spezialeffekte) zieht 1 LP ab. Bei <strong>0 LP</strong> ist das Duell entschieden!
                     </p>
                   </div>
                   <div className="rounded-xl border border-indigo-500/35 bg-indigo-950/25 p-3 space-y-1">

@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.8",
+    title: "Sensei Bot nutzt Tonpa statt Chelsea im Tutorial (sauberer K.O. + Flächenschaden!)",
+    tag: "Bugfix",
+    changes: [
+      "Sensei Bot beschwört in Runde 1 jetzt „Tonpa“ (60 HP, Gift – vergiftet Noelle) statt „Chelsea“, damit dein eigenes „Meer“ den Gegner nicht über Gaea Foundation verwirrend unangreifbar macht.",
+      "In Runde 2 greift Wendy jetzt sauber mit „Tenryu no Hoko“ den gegenüberliegenden Tonpa an → Tonpa geht K.O. und Flächenschaden 1 bricht direkt Sekkes Schild daneben!",
+    ],
+  },
+  {
     version: "0.6.7",
     title: "Tutorial-Battle-Fix: Chelsea/Meer Unangreifbar & Wendys Heilmagie",
     tag: "Bugfix",

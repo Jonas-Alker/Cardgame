@@ -135,7 +135,7 @@ const BOT_TUTORIAL_DECK = buildTutorialDeck(
   "Sensei Bot: Metall & Gift",
   [
     ["Sekke", 3],
-    ["Chelsea", 3],
+    ["Tonpa", 3],
     ["Gajeel", 3],
     ["Franky", 3],
     ["Reiju", 3],
@@ -236,16 +236,16 @@ export function createTutorialGameState(playerName: string, playerAvatar: string
   );
 
   // Scripted Sensei Bot (Seat 1) hand + exact draws for Rounds 1–3:
-  // Opening M: Sekke (80, Metall), Chelsea (60, Gift), Sakatoki, Komm in meinen Orden!
+  // Opening M: Sekke (80, Metall), Tonpa (60, Gift), Sakatoki, Komm in meinen Orden!
   // Opening A: Cross Tail (Quick)
-  // Turn 2 M+A draw: Gajeel (90, Metall) + Redirect (Equip)
-  // Turn 4 M+A draw: Franky (80, Metall) + Umwandlung (Quick)
-  // Turn 6 M+A draw: Chelsea (60, Gift) + Fanservice (Quick)
+  // Turn 2 M+A draw: Gajeel (100, Metall) + Redirect (Equip)
+  // Turn 4 M+A draw: Franky (90, Metall) + Umwandlung (Quick)
+  // Turn 6 M+A draw: Tonpa (60, Gift) + Fanservice (Quick)
   arrangeOpeningCards(
     state.players[1].handM,
     state.players[1].mainDeck,
-    ["char-sekke", "char-chelsea", "item-sakatoki", "item-komm-in-meinen-orden"],
-    ["char-gajeel", "char-franky", "char-chelsea", "item-kansou"]
+    ["char-sekke", "char-tonpa", "item-sakatoki", "item-komm-in-meinen-orden"],
+    ["char-gajeel", "char-franky", "char-tonpa", "item-kansou"]
   );
   arrangeOpeningCards(
     state.players[1].handA,
@@ -365,7 +365,7 @@ export function computeTutorialBotAction(state: GameState): GameAction | null {
     const emptyZone = bot.characters.findIndex((c) => c === null);
 
     if (emptyZone !== -1 && !bot.cannotSummonThisTurn) {
-      // Turn 2 (Round 1 Bot): Summon Sekke (free, Metall) AND Chelsea (60 HP allowance)
+      // Turn 2 (Round 1 Bot): Summon Sekke (free, Metall) AND Tonpa (60 HP allowance, Gift)
       if (state.turnNumber === 2) {
         if (!bot.freeSummonUsed) {
           const sekke = bot.handM.find((c) => c.cardId === "char-sekke");
@@ -378,11 +378,11 @@ export function computeTutorialBotAction(state: GameState): GameAction | null {
             };
           }
         }
-        const chelsea = bot.handM.find((c) => c.cardId === "char-chelsea");
-        if (chelsea && bot.hpAllowanceRemaining >= 60) {
+        const tonpa = bot.handM.find((c) => c.cardId === "char-tonpa");
+        if (tonpa && bot.hpAllowanceRemaining >= 60) {
           return {
             type: "SUMMON_CHARACTER",
-            instanceId: chelsea.instanceId,
+            instanceId: tonpa.instanceId,
             zoneIndex: emptyZone,
             useFreeSummon: false,
             hpPayments: [],
@@ -471,18 +471,15 @@ export function computeTutorialBotAction(state: GameState): GameAction | null {
           }
         }
 
-        // Turn 2 scripted Chelsea: attack Noelle (forced by Redirect!) or Wendy so player sees Redirect + Poison!
-        if (state.turnNumber === 2 && ch.cardId === "char-chelsea") {
-          const redirectZone = human.characters.findIndex(
-            (hc) =>
-              hc !== null &&
-              hc.equips.some((e) => getCard(e.cardId).name === "Redirect") &&
-              !isCharacterUntargetable(state, 0, hc)
+        // Turn 2 scripted Tonpa: poison Noelle (with Gratis Limo) so player sees status effects!
+        if (state.turnNumber === 2 && ch.cardId === "char-tonpa") {
+          const noelleZone = human.characters.findIndex(
+            (hc) => hc !== null && hc.cardId === "char-noelle" && !isCharacterUntargetable(state, 0, hc)
           );
           const fallbackZone = human.characters.findIndex(
             (hc) => hc !== null && !isCharacterUntargetable(state, 0, hc)
           );
-          const tZone = redirectZone !== -1 ? redirectZone : fallbackZone;
+          const tZone = noelleZone !== -1 ? noelleZone : fallbackZone;
           if (tZone !== -1) {
             return {
               type: "USE_MOVE",
@@ -575,7 +572,7 @@ export function getTutorialCoach(
       roundLabel: "Abschluss",
       badge: "Tutorial geschafft",
       title: view.winner === 0 ? "🏆 Sieg! Du beherrschst Anime TCG Arena!" : "🎓 Tutorial-Duell abgeschlossen!",
-      body: "Du hast alle Kernmechaniken selbst durchgespielt: Mulligan, Fokus-Attribute, Gratis- & 60-HP-Beschwörung, Perma- & Equip-Items, aktive Fähigkeiten, Schilde, Status-Effekte, K.O. → LP-Verlust und die LIFO-Reaktionskette.",
+      body: "Du hast alle Kernmechaniken selbst durchgespielt: Mulligan, Fokus-Attribute, Gratis- & 60-HP-Beschwörung, Perma- & Equip-Items, aktive Fähigkeiten, Schilde, Status-Effekte, Flächenschaden, Direktangriffe und die LIFO-Reaktionskette.",
       task: "Wechsle jetzt in die Deckbuilder-Tour oder starte direkt ein echtes Online- / Solo-Duell!",
       completed: true,
     };
@@ -827,7 +824,7 @@ export function getTutorialCoach(
       roundLabel: "Runde 1 • Zug 2",
       badge: "Schritt 8 / 12 • Gegnerzug",
       title: "🤖 Sensei Bot ist am Zug!",
-      body: "Schau genau hin: Sensei Bot beschwört Sekke (erhält 🛡️1 Schild!) und Chelsea (muss wegen Redirect deine Noelle angreifen und vergiftet sie!). Gleich in Runde 2 schlägst du zurück!",
+      body: "Schau genau hin: Sensei Bot beschwört Sekke (erhält 🛡️1 Schild!) und Tonpa (vergiftet deine Noelle mit Gratis Limo!). Gleich in Runde 2 schlägst du zurück!",
       task: "Einen Moment – Sensei Bot führt seinen Zug aus...",
     };
   }
@@ -941,27 +938,7 @@ export function getTutorialCoach(
       const moves = getCharacterMoves(ch);
       const card = getCard(ch.cardId);
 
-      // Wendy: if an ally (e.g. Noelle) is poisoned or damaged, showcase Move 2 "Heilmagie (30/E)"!
-      if (card.name === "Wendy") {
-        const healIdx = moves.findIndex(
-          (m, i) => m.name.toLowerCase().includes("heil") && !ch.lockedMoveIndices.includes(i)
-        );
-        const injuredAlly = myChars.findIndex(
-          (ally) => ally !== null && (ally.statuses.includes("Vergiftung") || ally.currentHp < ally.maxHp)
-        );
-        if (healIdx !== -1 && injuredAlly !== -1) {
-          return {
-            charZone: cz,
-            moveIndex: healIdx,
-            moveName: moves[healIdx].name,
-            targetSeat: 0,
-            targetZone: injuredAlly,
-            isHeal: true,
-          };
-        }
-      }
-
-      // Otherwise pick the first attack move that actually has a legal target!
+      // Pick the first attack move that actually has a legal target!
       for (let mi = 0; mi < moves.length; mi++) {
         const m = moves[mi];
         if (!m.isAttack || ch.lockedMoveIndices.includes(mi)) continue;
@@ -996,9 +973,9 @@ export function getTutorialCoach(
         }
 
         if (legalEnemyZones.length > 0) {
-          // Prefer Chelsea (for Noelle unstoppable showcase!) or lowest HP enemy
-          const chelseaZ = legalEnemyZones.find((ez) => opp.characters[ez]?.cardId === "char-chelsea");
-          const chosenZ = chelseaZ !== undefined ? chelseaZ : legalEnemyZones[0];
+          // Prefer Tonpa (for clean K.O. + AoE showcase with Noelle + Wendy!) or first legal target
+          const tonpaZ = legalEnemyZones.find((ez) => opp.characters[ez]?.cardId === "char-tonpa");
+          const chosenZ = tonpaZ !== undefined ? tonpaZ : legalEnemyZones[0];
           const chosenEnemy = opp.characters[chosenZ]!;
           return {
             charZone: cz,
@@ -1012,18 +989,21 @@ export function getTutorialCoach(
         }
       }
 
-      // Fallback: if Wendy has no opposite enemy to hit with Tenryu no Hoko, let her heal herself/ally so she can still act
+      // Fallback: if Wendy has no opposite enemy to hit with Tenryu no Hoko, let her heal an injured ally (or herself)
       if (card.name === "Wendy") {
         const healIdx = moves.findIndex(
           (m, i) => m.name.toLowerCase().includes("heil") && !ch.lockedMoveIndices.includes(i)
         );
         if (healIdx !== -1) {
+          const injuredAlly = myChars.findIndex(
+            (ally) => ally !== null && (ally.statuses.includes("Vergiftung") || ally.currentHp < ally.maxHp)
+          );
           return {
             charZone: cz,
             moveIndex: healIdx,
             moveName: moves[healIdx].name,
             targetSeat: 0,
-            targetZone: cz,
+            targetZone: injuredAlly !== -1 ? injuredAlly : cz,
             isHeal: true,
           };
         }
@@ -1071,11 +1051,12 @@ export function getTutorialCoach(
             roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
             badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Ziel wählen`,
             title: `Greife ${targetName} an!`,
-            body: plan.isUnstoppableShowcase
-              ? "Profi-Regel: Chelsea kopiert dein „Meer“ (Gaea Foundation) und ist dadurch Unangreifbar – aber Noelle ist dank Valkyrie Dress + Meer UNAUFHALTBAR und durchbricht das!"
-              : targetName === "Sekke"
-                ? "Normalerweise darfst du aus jeder Zone jeden gegnerischen Slot angreifen! Ein Treffer auf Sekke bricht zuerst seinen 🛡️ Schild."
-                : "Sinken die HP eines gegnerischen Charakters auf 0, wird er zerstört – und der Gegner verliert sofort 1 Lebenspunkt (❤️ LP)!",
+            body:
+              targetName === "Tonpa" && attackerName === "Wendy"
+                ? "Wendys „Tenryu no Hoko“ greift den gegenüberliegenden Charakter (Tonpa) an UND macht Flächenschaden 1 – damit geht Tonpa K.O. und Sekkes 🛡️ Schild daneben bricht direkt mit!"
+                : targetName === "Sekke"
+                  ? "Normalerweise darfst du aus jeder Zone jeden gegnerischen Slot angreifen! Greife jetzt Sekke auf Zone 1 an."
+                  : "Sinken die HP eines gegnerischen Charakters auf 0, wandert er auf den Friedhof – ist das gegnerische Feld leer, greifst du direkt seine 6 LP an!",
             task: `Klicke oben auf den markierten Gegner „${targetName}“!`,
             highlight: { oppCharZone: plan.targetZone, pointerLabel: "🎯 Angreifen!" },
           };
