@@ -346,6 +346,9 @@ export default {
         }
         const stub = env.USER_ACCOUNT.getByName(user.key);
         const result = await stub.register(user.display, user.key, password, email);
+        if (result.ok && email) {
+          await env.USER_ACCOUNT.getByName("__EMAIL_INDEX__").setEmailIndex(email, user.key);
+        }
         return jsonCors(result, result.ok ? 201 : 409);
       } catch {
         return jsonCors({ ok: false, error: "Ungültige Anfrage." }, 400);
@@ -363,6 +366,13 @@ export default {
         }
         const stub = env.USER_ACCOUNT.getByName(auth.usernameKey);
         const result = await stub.setEmail(auth.token, email);
+        if (result.ok) {
+          await env.USER_ACCOUNT.getByName("__EMAIL_INDEX__").setEmailIndex(
+            result.email,
+            auth.usernameKey,
+            result.previousEmail
+          );
+        }
         return jsonCors(result, result.ok ? 200 : 401);
       } catch {
         return jsonCors({ ok: false, error: "Ungültige Anfrage." }, 400);
@@ -371,15 +381,36 @@ export default {
 
     if (url.pathname === "/api/auth/forgot-password" && request.method === "POST") {
       try {
-        const body = (await request.json()) as { username?: string };
-        const user = normalizeUsername(body.username || "");
-        if (!user) {
-          return jsonCors({ ok: false, error: "Bitte deinen Benutzernamen eingeben." }, 400);
+        const body = (await request.json()) as { username?: string; identifier?: string };
+        const raw = String(body.identifier || body.username || "").trim();
+        let usernameKey: string | null = null;
+        if (raw.includes("@")) {
+          const email = normalizeEmail(raw);
+          if (!email) {
+            return jsonCors({ ok: false, error: "Bitte eine gültige E-Mail-Adresse eingeben." }, 400);
+          }
+          usernameKey = await env.USER_ACCOUNT.getByName("__EMAIL_INDEX__").lookupEmailIndex(email);
+          if (!usernameKey) {
+            return jsonCors(
+              { ok: false, error: "Kein Konto mit dieser E-Mail-Adresse gefunden. (Tipp: Falls du die Mail gerade erst gesetzt hast, probiere es einmal mit deinem Benutzernamen.)" },
+              404
+            );
+          }
+        } else {
+          const user = normalizeUsername(raw);
+          if (!user) {
+            return jsonCors({ ok: false, error: "Bitte Benutzernamen oder E-Mail-Adresse eingeben." }, 400);
+          }
+          usernameKey = user.key;
         }
-        const stub = env.USER_ACCOUNT.getByName(user.key);
+        const stub = env.USER_ACCOUNT.getByName(usernameKey);
         const created = await stub.createPasswordReset();
         if (!created.ok) {
           return jsonCors({ ok: false, error: created.error }, created.status);
+        }
+        // Keep email index fresh
+        if (created.email) {
+          await env.USER_ACCOUNT.getByName("__EMAIL_INDEX__").setEmailIndex(created.email, usernameKey);
         }
         const sent = await sendResetEmail(env, created.email, created.username, created.code);
         if (!sent.ok) {
@@ -393,17 +424,30 @@ export default {
 
     if (url.pathname === "/api/auth/reset-password" && request.method === "POST") {
       try {
-        const body = (await request.json()) as { username?: string; code?: string; newPassword?: string };
-        const user = normalizeUsername(body.username || "");
-        if (!user) {
-          return jsonCors({ ok: false, error: "Ungültiger Benutzername." }, 400);
+        const body = (await request.json()) as {
+          username?: string;
+          identifier?: string;
+          code?: string;
+          newPassword?: string;
+        };
+        const raw = String(body.identifier || body.username || "").trim();
+        let usernameKey: string | null = null;
+        if (raw.includes("@")) {
+          const email = normalizeEmail(raw);
+          if (!email) return jsonCors({ ok: false, error: "Ungültige E-Mail-Adresse." }, 400);
+          usernameKey = await env.USER_ACCOUNT.getByName("__EMAIL_INDEX__").lookupEmailIndex(email);
+          if (!usernameKey) return jsonCors({ ok: false, error: "Kein Konto zu dieser E-Mail gefunden." }, 404);
+        } else {
+          const user = normalizeUsername(raw);
+          if (!user) return jsonCors({ ok: false, error: "Ungültiger Benutzername." }, 400);
+          usernameKey = user.key;
         }
         const newPassword = String(body.newPassword || "");
         if (newPassword.length < 4 || newPassword.length > 100) {
           return jsonCors({ ok: false, error: "Neues Passwort/PIN muss mindestens 4 Zeichen lang sein." }, 400);
         }
-        const stub = env.USER_ACCOUNT.getByName(user.key);
-        const result = await stub.resetPasswordWithCode(user.key, String(body.code || ""), newPassword);
+        const stub = env.USER_ACCOUNT.getByName(usernameKey);
+        const result = await stub.resetPasswordWithCode(usernameKey, String(body.code || ""), newPassword);
         return jsonCors(result, result.ok ? 200 : 400);
       } catch {
         return jsonCors({ ok: false, error: "Ungültige Anfrage." }, 400);
@@ -419,6 +463,9 @@ export default {
         }
         const stub = env.USER_ACCOUNT.getByName(user.key);
         const result = await stub.login(user.key, String(body.password));
+        if (result.ok && result.email) {
+          await env.USER_ACCOUNT.getByName("__EMAIL_INDEX__").setEmailIndex(result.email, user.key);
+        }
         return jsonCors(result, result.ok ? 200 : 401);
       } catch {
         return jsonCors({ ok: false, error: "Ungültige Anfrage." }, 400);
@@ -430,6 +477,9 @@ export default {
       if (!auth) return jsonCors({ ok: false, error: "Nicht angemeldet." }, 401);
       const stub = env.USER_ACCOUNT.getByName(auth.usernameKey);
       const result = await stub.me(auth.token);
+      if (result.ok && result.email) {
+        await env.USER_ACCOUNT.getByName("__EMAIL_INDEX__").setEmailIndex(result.email, auth.usernameKey);
+      }
       return jsonCors(result, result.ok ? 200 : 401);
     }
 

@@ -50,25 +50,25 @@ export async function apiUpdateEmail(
 }
 
 export async function apiForgotPassword(
-  username: string
+  identifier: string
 ): Promise<{ ok: boolean; maskedEmail?: string; error?: string }> {
   const res = await fetch(apiUrl("/api/auth/forgot-password"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username }),
+    body: JSON.stringify({ identifier }),
   });
   return (await res.json()) as { ok: boolean; maskedEmail?: string; error?: string };
 }
 
 export async function apiResetPassword(
-  username: string,
+  identifier: string,
   code: string,
   newPassword: string
 ): Promise<AuthResponse> {
   const res = await fetch(apiUrl("/api/auth/reset-password"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, code, newPassword }),
+    body: JSON.stringify({ identifier, code, newPassword }),
   });
   return (await res.json()) as AuthResponse;
 }

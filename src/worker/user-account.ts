@@ -97,8 +97,44 @@ export class UserAccount extends DurableObject<Env> {
           expires_at INTEGER NOT NULL,
           attempts INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS email_index (
+          email TEXT PRIMARY KEY,
+          username_key TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
       `);
     });
+  }
+
+  async setEmailIndex(email: string, usernameKey: string, oldEmail = ""): Promise<{ ok: true }> {
+    const cleanOld = oldEmail.trim().toLowerCase();
+    const cleanNew = email.trim().toLowerCase();
+    if (cleanOld && cleanOld !== cleanNew) {
+      this.ctx.storage.sql.exec(
+        "DELETE FROM email_index WHERE email = ? AND username_key = ?",
+        cleanOld,
+        usernameKey
+      );
+    }
+    if (cleanNew) {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO email_index (email, username_key, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(email) DO UPDATE SET username_key = excluded.username_key, updated_at = excluded.updated_at`,
+        cleanNew,
+        usernameKey,
+        Date.now()
+      );
+    }
+    return { ok: true };
+  }
+
+  async lookupEmailIndex(email: string): Promise<string | null> {
+    const clean = email.trim().toLowerCase();
+    if (!clean) return null;
+    const rows = this.ctx.storage.sql
+      .exec<{ username_key: string }>("SELECT username_key FROM email_index WHERE email = ?", clean)
+      .toArray();
+    return rows[0]?.username_key ?? null;
   }
 
   private getEmailInternal(): string {
@@ -243,13 +279,14 @@ export class UserAccount extends DurableObject<Env> {
   async setEmail(
     token: string,
     email: string
-  ): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
+  ): Promise<{ ok: true; email: string; previousEmail: string } | { ok: false; error: string }> {
     if (!(await this.verifyToken(token))) {
       return { ok: false, error: "Nicht autorisiert." };
     }
+    const previousEmail = this.getEmailInternal();
     const cleanEmail = email.trim().toLowerCase();
     this.setEmailInternal(cleanEmail);
-    return { ok: true, email: cleanEmail };
+    return { ok: true, email: cleanEmail, previousEmail };
   }
 
   async createPasswordReset(): Promise<

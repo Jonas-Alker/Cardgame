@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.4.8",
+    title: "Passwort-Reset per Benutzername ODER E-Mail",
+    tag: "Update",
+    changes: [
+      "Im „Passwort vergessen?“-Fenster kann jetzt wahlweise der Benutzername oder direkt die hinterlegte E-Mail-Adresse eingegeben werden.",
+    ],
+  },
+  {
     version: "0.4.7",
     title: "Passwort-Reset-Mails direkt via Google Apps Script",
     tag: "Update",
