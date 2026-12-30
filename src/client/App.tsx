@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ClientGameView, DeckList, GameAction, PlayerSeat } from "../shared/types";
+import { applyAction, getClientView } from "../shared/engine";
+import type { ClientGameView, DeckList, GameAction, GameState, PlayerSeat } from "../shared/types";
 import { AuthModal } from "./components/AuthModal";
 import { DeckBuilder } from "./components/DeckBuilder";
 import { DuelArena } from "./components/DuelArena";
 import { LobbyView } from "./components/LobbyView";
 import { RulesetModal } from "./components/RulesetView";
+import {
+  applyTutorialPlayerAction,
+  computeTutorialBotAction,
+  createTutorialGameState,
+} from "./lib/tutorial";
 import {
   apiUrl,
   getDefaultCloudServer,
@@ -55,10 +61,13 @@ export function App() {
 
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [gameView, setGameView] = useState<ClientGameView | null>(null);
+  const [isTutorialMode, setIsTutorialMode] = useState(false);
+  const [deckBuilderAutoTour, setDeckBuilderAutoTour] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const tutorialStateRef = useRef<GameState | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const activeDeck = decks.find((d) => d.id === activeDeckId) ?? decks[0];
 
@@ -411,7 +420,55 @@ export function App() {
     }
   }
 
+  function handleStartTutorial() {
+    wsRef.current?.close();
+    wsRef.current = null;
+    const state = createTutorialGameState(playerName || "Duellant", playerAvatar);
+    tutorialStateRef.current = state;
+    setError(null);
+    setRoomCode("TUTORIAL");
+    setIsTutorialMode(true);
+    setGameView(getClientView(state, 0));
+    setScreen("duel");
+  }
+
+  // Sensei Bot auto-pilot for local Interactive Tutorial Duel
+  useEffect(() => {
+    if (!isTutorialMode || !gameView || !tutorialStateRef.current) return;
+    const state = tutorialStateRef.current;
+    const botAction = computeTutorialBotAction(state);
+    if (!botAction) return;
+
+    const timer = window.setTimeout(() => {
+      if (!tutorialStateRef.current) return;
+      const cur = tutorialStateRef.current;
+      const res = applyAction(cur, 1, botAction);
+      if (!res.ok) {
+        // Safe fallback so Sensei Bot can never stall even on edge-case board states
+        const fallback = applyAction(cur, 1, { type: "ADVANCE_PHASE", targetPhase: "END" });
+        if (!fallback.ok) {
+          applyAction(cur, 1, { type: "PASS_PRIORITY" });
+        }
+      }
+      setGameView(getClientView(cur, 0));
+    }, 550);
+
+    return () => window.clearTimeout(timer);
+  }, [isTutorialMode, gameView]);
+
   function sendAction(action: GameAction, explicitSeat?: PlayerSeat) {
+    if (isTutorialMode && tutorialStateRef.current) {
+      const state = tutorialStateRef.current;
+      const res = applyTutorialPlayerAction(state, explicitSeat ?? 0, action);
+      if (!res.ok && res.error) {
+        setError(res.error);
+        setTimeout(() => setError(null), 4000);
+      } else {
+        setError(null);
+      }
+      setGameView(getClientView(state, 0));
+      return;
+    }
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       setError("Keine aktive Serververbindung.");
       return;
@@ -434,6 +491,8 @@ export function App() {
   function handleLeaveRoom() {
     wsRef.current?.close();
     wsRef.current = null;
+    tutorialStateRef.current = null;
+    setIsTutorialMode(false);
     setGameView(null);
     setRoomCode(null);
     setScreen("lobby");
@@ -448,11 +507,19 @@ export function App() {
           syncStatus={syncStatus}
           decks={decks}
           activeDeckId={activeDeck.id}
+          autoStartTour={deckBuilderAutoTour}
+          onStartTutorialDuel={() => {
+            setDeckBuilderAutoTour(false);
+            handleStartTutorial();
+          }}
           onSaveDeck={handleSaveDeckChange}
           onDeleteDeck={handleDeleteDeck}
           onSelectActiveDeck={handleSelectDeck}
           onOpenAuth={(mode) => setAuthModalMode(mode)}
-          onBack={() => setScreen("lobby")}
+          onBack={() => {
+            setDeckBuilderAutoTour(false);
+            setScreen("lobby");
+          }}
         />
       ) : screen === "duel" && gameView ? (
         <DuelArena
@@ -462,6 +529,16 @@ export function App() {
           playerName={playerName}
           playerAvatar={playerAvatar}
           lanStatus={lanStatus}
+          tutorialMode={isTutorialMode}
+          onRestartTutorial={handleStartTutorial}
+          onOpenDeckBuilderTour={() => {
+            tutorialStateRef.current = null;
+            setIsTutorialMode(false);
+            setGameView(null);
+            setRoomCode(null);
+            setDeckBuilderAutoTour(true);
+            setScreen("deckbuilder");
+          }}
           error={error}
           onAction={sendAction}
           onSwitchHotseatSeat={switchHotseatSeat}
@@ -490,7 +567,11 @@ export function App() {
           onStopLanAndReturnOnline={handleStopLanAndReturnOnline}
           lanStatus={lanStatus}
           localDecksPath={localDecksPath}
-          onOpenDeckBuilder={() => setScreen("deckbuilder")}
+          onOpenDeckBuilder={() => {
+            setDeckBuilderAutoTour(false);
+            setScreen("deckbuilder");
+          }}
+          onStartTutorial={handleStartTutorial}
           onOpenRuleset={() => setShowRuleset(true)}
           onOpenAuth={(mode) => setAuthModalMode(mode)}
           onLogout={handleLogout}

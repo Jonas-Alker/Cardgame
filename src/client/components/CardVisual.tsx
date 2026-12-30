@@ -181,6 +181,246 @@ export function CardTile({
     0
   );
 
+  const liveBadges = boardChar ? (
+    <>
+      {boardChar.shields > 0 && (
+        <span className="rounded bg-cyan-500/80 px-1 text-[8.5px] font-extrabold text-white border border-cyan-300/70">
+          🛡️{boardChar.shields}
+        </span>
+      )}
+      {boardChar.counters > 0 && (
+        <span className="rounded bg-amber-500/80 px-1 text-[8.5px] font-extrabold text-slate-950 border border-amber-300/70">
+          ⚡{boardChar.counters}
+        </span>
+      )}
+      {boardChar.bonusDamage > 0 && (
+        <span className="rounded bg-orange-500/85 px-1 text-[8.5px] font-extrabold text-white border border-orange-300/70">
+          +{boardChar.bonusDamage}
+        </span>
+      )}
+      {boardChar.equips.length > 0 && (
+        <span className="rounded bg-emerald-600/85 px-1 text-[8.5px] font-extrabold text-white border border-emerald-300/70">
+          🗡️{boardChar.equips.length}
+        </span>
+      )}
+      {boardChar.abilityDisabled && (
+        <span className="rounded bg-slate-900/95 px-1 text-[8px] font-bold text-rose-200 border border-rose-500/70">
+          🔇Deakt
+          {formatRemainingTurns(boardChar.abilityDisabledUntilTurn ?? undefined, currentTurn)
+            ? ` ${formatRemainingTurns(boardChar.abilityDisabledUntilTurn ?? undefined, currentTurn)}`
+            : ""}
+        </span>
+      )}
+      {valkEffects.length > 0 && (
+        <span className="rounded bg-sky-600/90 px-1 text-[8px] font-bold text-white border border-sky-300/70">
+          👗Valk{valkEffects.length > 1 ? `×${valkEffects.length}` : ""}{" "}
+          {formatRemainingTurns(Math.max(...valkEffects.map((e) => e.expiresAfterTurn)), currentTurn) ?? ""}
+        </span>
+      )}
+      {nestEffects.length > 0 && (
+        <span className="rounded bg-cyan-700/90 px-1 text-[8px] font-bold text-white border border-cyan-300/70">
+          🌊Nest{nestEffects.length > 1 ? `×${nestEffects.length}` : ""}{" "}
+          {formatRemainingTurns(Math.max(...nestEffects.map((e) => e.expiresAfterTurn)), currentTurn) ?? ""}
+        </span>
+      )}
+      {regenEffects.length > 0 && (
+        <span className="rounded bg-emerald-600/90 px-1 text-[8px] font-bold text-white border border-emerald-300/70">
+          💚Reg {formatRemainingTurns(Math.max(...regenEffects.map((e) => e.expiresAfterTurn)), currentTurn) ?? ""}
+        </span>
+      )}
+      {mastemaEffects.length > 0 && (
+        <span className="rounded bg-purple-700/90 px-1 text-[8px] font-bold text-white border border-purple-300/70">
+          💀Mast {formatRemainingTurns(Math.max(...mastemaEffects.map((e) => e.expiresAfterTurn)), currentTurn) ?? ""}
+        </span>
+      )}
+      {schlachtrufEffects.length > 0 && (
+        <span className="rounded bg-orange-600/90 px-1 text-[8px] font-bold text-white border border-orange-300/70">
+          🔥+{schlachtrufEffects.length * 10}
+        </span>
+      )}
+      {cowlEffects.length > 0 && (
+        <span className="rounded bg-lime-600/90 px-1 text-[8px] font-bold text-white border border-lime-300/70">
+          ⚡Cowl{cowlEffects.length > 1 ? `×${cowlEffects.length}` : ""}
+        </span>
+      )}
+      {noAttackEffects.length > 0 && (
+        <span className="rounded bg-rose-700/90 px-1 text-[8px] font-bold text-white border border-rose-400/70">
+          🚫Atk
+        </span>
+      )}
+      {robinDodgeEffects.length > 0 && (
+        <span className="rounded bg-fuchsia-700/90 px-1 text-[8px] font-bold text-white border border-fuchsia-300/70">
+          🌸Ausw.
+        </span>
+      )}
+      {scarletEffects.length > 0 && (
+        <span className="rounded bg-red-600/90 px-1 text-[8px] font-bold text-white border border-red-300/70">
+          🔴+20
+        </span>
+      )}
+      {skywalkEffects.length > 0 && (
+        <span className="rounded bg-sky-600/90 px-1 text-[8px] font-bold text-white border border-sky-300/70">
+          💨Sky60
+        </span>
+      )}
+      {banquetBonus > 0 && (
+        <span className="rounded bg-amber-600/90 px-1 text-[8px] font-bold text-white border border-amber-300/70">
+          🍽️+{banquetBonus}
+        </span>
+      )}
+      {boardChar.samehadaCounters > 0 && (
+        <span className="rounded bg-blue-600/90 px-1 text-[8.5px] font-bold text-white border border-blue-300/70">
+          🦈−{boardChar.samehadaCounters * 10}
+        </span>
+      )}
+      {boardChar.starDressForm && (
+        <span className="rounded bg-yellow-600/90 px-1 text-[8.5px] font-bold text-white border border-yellow-300/70">
+          ⭐{boardChar.starDressForm}
+        </span>
+      )}
+      {boardChar.cursedByHidanId && (
+        <span className="rounded bg-red-700/90 px-1 text-[8.5px] font-bold text-white border border-red-400/70">
+          🩸Fluch
+        </span>
+      )}
+      {boardChar.uravityTouchedTurn !== null && (
+        <span className="rounded bg-pink-600/90 px-1 text-[8.5px] font-bold text-white border border-pink-300/70">
+          🖐️Z{boardChar.uravityTouchedTurn}
+        </span>
+      )}
+      {boardChar.bountyMarked && (
+        <span className="rounded bg-amber-600/90 px-1 text-[8.5px] font-bold text-white border border-amber-300/70">
+          💰
+        </span>
+      )}
+      {boardChar.crazySlotsMultiplier && (
+        <span className="rounded bg-fuchsia-600/90 px-1 text-[8.5px] font-bold text-white border border-fuchsia-300/70">
+          🎲×{boardChar.crazySlotsMultiplier}
+        </span>
+      )}
+      {boardChar.statuses.slice(0, 3).map((st) => {
+        const rem = formatRemainingTurns(boardChar.statusExpiries[st], currentTurn);
+        return (
+          <span key={st} className={`rounded px-1 text-[8px] font-semibold ${statusBadgeClass(st)}`}>
+            {st.slice(0, 5)}
+            {rem ? ` ${rem}` : ""}
+          </span>
+        );
+      })}
+    </>
+  ) : null;
+
+  // Option 1: Full-Bleed Designed Card (5:7) + Compact Live-State Overlay Only
+  if (artUrl && !imgFailed) {
+    const hasBoardBadges =
+      !!boardChar &&
+      (boardChar.shields > 0 ||
+        boardChar.counters > 0 ||
+        boardChar.bonusDamage > 0 ||
+        boardChar.equips.length > 0 ||
+        boardChar.abilityDisabled ||
+        valkEffects.length > 0 ||
+        nestEffects.length > 0 ||
+        regenEffects.length > 0 ||
+        mastemaEffects.length > 0 ||
+        schlachtrufEffects.length > 0 ||
+        cowlEffects.length > 0 ||
+        noAttackEffects.length > 0 ||
+        robinDodgeEffects.length > 0 ||
+        scarletEffects.length > 0 ||
+        skywalkEffects.length > 0 ||
+        banquetBonus > 0 ||
+        boardChar.samehadaCounters > 0 ||
+        boardChar.starDressForm !== null ||
+        boardChar.cursedByHidanId !== null ||
+        boardChar.uravityTouchedTurn !== null ||
+        boardChar.bountyMarked ||
+        boardChar.crazySlotsMultiplier !== null ||
+        boardChar.statuses.length > 0 ||
+        boardChar.movedThisTurn);
+
+    const hpColor =
+      boardChar && boardChar.currentHp <= 20
+        ? "text-rose-200 border-rose-400/80 bg-rose-950/90"
+        : boardChar && boardChar.currentHp < boardChar.maxHp
+          ? "text-amber-200 border-amber-400/80 bg-slate-950/90"
+          : "text-emerald-200 border-emerald-400/80 bg-slate-950/90";
+
+    return (
+      <button
+        type="button"
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        onClick={onClick}
+        onMouseEnter={onInspect}
+        title={card.name}
+        className={`group relative rounded-xl border text-left transition-all overflow-hidden select-none bg-slate-950 shadow-md ${
+          tempAttr ? ATTRIBUTE_STYLE[tempAttr].border : "border-white/25"
+        } ${ringClass} ${compact ? "w-28 aspect-[5/7]" : "w-32 aspect-[5/7]"} hover:brightness-110 ${
+          draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
+        }`}
+      >
+        <img
+          src={artUrl}
+          alt={card.name}
+          onError={() => setImgFailed(true)}
+          className={`h-full w-full object-cover ${boardChar?.movedThisTurn ? "brightness-90" : ""}`}
+        />
+
+        {/* Top Live Overlay: Temp-Attribute (left) + Live HP (right, only on board) */}
+        {(boardChar || tempAttr) && (
+          <div className="pointer-events-none absolute inset-x-1 top-1 z-10 flex items-start justify-between gap-1">
+            <div className="flex flex-wrap gap-0.5">
+              {tempAttr && (
+                <span
+                  className={`rounded px-1 py-0.5 text-[8px] font-extrabold border shadow backdrop-blur-sm ${ATTRIBUTE_STYLE[tempAttr].badge}`}
+                >
+                  🔄{tempAttr}
+                  {formatRemainingTurns(tempEffect?.expiresAfterTurn, currentTurn)
+                    ? ` ${formatRemainingTurns(tempEffect?.expiresAfterTurn, currentTurn)}`
+                    : ""}
+                </span>
+              )}
+              {boardChar?.extraAttributes.map((ea) => (
+                <span
+                  key={ea}
+                  className={`rounded px-1 py-0.5 text-[8px] font-bold border shadow backdrop-blur-sm ${ATTRIBUTE_STYLE[ea].badge}`}
+                >
+                  +{ea}
+                </span>
+              ))}
+            </div>
+            {boardChar && (
+              <span
+                className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-black border shadow-md backdrop-blur-sm ${hpColor}`}
+              >
+                {boardChar.currentHp}/{boardChar.maxHp}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Bottom Compact Live-Badge Strip (only shown when live stats/statuses or banlist exist) */}
+        {(hasBoardBadges || (!boardChar && card.maxCopies < 3)) && (
+          <div className="pointer-events-none absolute inset-x-1 bottom-1 z-10 flex flex-wrap items-center gap-0.5 rounded-lg bg-slate-950/82 p-1 border border-white/15 backdrop-blur-sm">
+            {liveBadges}
+            {boardChar?.movedThisTurn && (
+              <span className="rounded bg-slate-800/95 px-1 text-[8px] font-bold text-slate-200 border border-slate-500/60">
+                ✓ Move
+              </span>
+            )}
+            {!boardChar && card.maxCopies < 3 && (
+              <span className="rounded bg-rose-600/90 px-1 text-[8px] font-bold text-white">
+                Max {card.maxCopies}
+              </span>
+            )}
+          </div>
+        )}
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"
@@ -191,7 +431,7 @@ export function CardTile({
       onMouseEnter={onInspect}
       className={`group relative flex flex-col justify-between rounded-xl border text-left transition-all bg-gradient-to-b overflow-hidden select-none ${
         isChar ? `${visualAttrStyle!.bg} ${visualAttrStyle!.border}` : `${itemStyle!.bg} ${itemStyle!.border}`
-      } ${ringClass} ${compact ? "w-28 h-[154px] p-1.5" : "w-32 h-[180px] p-2"} hover:brightness-110 ${
+      } ${ringClass} ${compact ? "w-28 aspect-[5/7] p-1.5" : "w-32 aspect-[5/7] p-2"} hover:brightness-110 ${
         draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
       }`}
     >
@@ -222,24 +462,8 @@ export function CardTile({
         )}
       </div>
 
-      {/* Option 2: Framed Anime Artwork Window (from /public/cards/<cardId>.jpg) */}
-      {artUrl && !imgFailed && (
-        <div
-          className={`relative z-10 mt-1 w-full overflow-hidden rounded-md border border-white/20 bg-slate-950/70 shadow-inner shrink-0 ${
-            compact ? "h-[54px]" : "h-[68px]"
-          }`}
-        >
-          <img
-            src={artUrl}
-            alt={card.name}
-            onError={() => setImgFailed(true)}
-            className="h-full w-full object-cover object-top"
-          />
-        </div>
-      )}
-
       {/* Middle emblem / info */}
-      <div className="relative z-10 my-auto flex flex-col gap-0.5 pt-0.5 overflow-hidden">
+      <div className="relative z-10 my-auto flex flex-col gap-1 pt-0.5 overflow-hidden">
         {isChar ? (
           <div className="flex flex-wrap items-center gap-0.5">
             <span className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[8.5px] font-semibold border ${origAttrStyle!.badge}`}>
@@ -266,140 +490,13 @@ export function CardTile({
             ))}
           </div>
         ) : (
-          <p className={`${artUrl && !imgFailed ? "line-clamp-2 text-[8.5px]" : "line-clamp-3 text-[9px]"} leading-snug text-slate-200/90`}>
+          <p className="line-clamp-3 text-[9px] leading-snug text-slate-200/90">
             {card.effect}
           </p>
         )}
 
-        {/* Board Character live stats: shields, counters, statuses, timed effects (#18), equips */}
-        {boardChar && (
-          <div className="flex flex-wrap gap-0.5">
-            {boardChar.shields > 0 && (
-              <span className="rounded bg-cyan-500/30 px-1 text-[9px] font-bold text-cyan-100 border border-cyan-400/60">
-                🛡️{boardChar.shields}
-              </span>
-            )}
-            {boardChar.counters > 0 && (
-              <span className="rounded bg-amber-500/30 px-1 text-[9px] font-bold text-amber-100 border border-amber-400/60">
-                ⚡{boardChar.counters}
-              </span>
-            )}
-            {boardChar.bonusDamage > 0 && (
-              <span className="rounded bg-orange-500/30 px-1 text-[9px] font-bold text-orange-100 border border-orange-400/60">
-                +{boardChar.bonusDamage}
-              </span>
-            )}
-            {boardChar.equips.length > 0 && (
-              <span className="rounded bg-emerald-500/30 px-1 text-[9px] font-bold text-emerald-100 border border-emerald-400/60">
-                🗡️{boardChar.equips.length}
-              </span>
-            )}
-            {boardChar.abilityDisabled && (
-              <span className="rounded bg-slate-800/90 px-1 text-[8px] font-bold text-rose-200 border border-rose-500/60">
-                🔇Deakt
-                {formatRemainingTurns(boardChar.abilityDisabledUntilTurn ?? undefined, currentTurn)
-                  ? ` ${formatRemainingTurns(boardChar.abilityDisabledUntilTurn ?? undefined, currentTurn)}`
-                  : ""}
-              </span>
-            )}
-            {valkEffects.length > 0 && (
-              <span className="rounded bg-sky-500/35 px-1 text-[8px] font-bold text-sky-100 border border-sky-400/60">
-                👗Valk{valkEffects.length > 1 ? `×${valkEffects.length}` : ""}{" "}
-                {formatRemainingTurns(Math.max(...valkEffects.map((e) => e.expiresAfterTurn)), currentTurn) ?? ""}
-              </span>
-            )}
-            {nestEffects.length > 0 && (
-              <span className="rounded bg-cyan-600/35 px-1 text-[8px] font-bold text-cyan-100 border border-cyan-400/60">
-                🌊Nest{nestEffects.length > 1 ? `×${nestEffects.length}` : ""}{" "}
-                {formatRemainingTurns(Math.max(...nestEffects.map((e) => e.expiresAfterTurn)), currentTurn) ?? ""}
-              </span>
-            )}
-            {regenEffects.length > 0 && (
-              <span className="rounded bg-emerald-500/35 px-1 text-[8px] font-bold text-emerald-100 border border-emerald-400/60">
-                💚Reg {formatRemainingTurns(Math.max(...regenEffects.map((e) => e.expiresAfterTurn)), currentTurn) ?? ""}
-              </span>
-            )}
-            {mastemaEffects.length > 0 && (
-              <span className="rounded bg-purple-600/40 px-1 text-[8px] font-bold text-purple-100 border border-purple-400/60">
-                💀Mast {formatRemainingTurns(Math.max(...mastemaEffects.map((e) => e.expiresAfterTurn)), currentTurn) ?? ""}
-              </span>
-            )}
-            {schlachtrufEffects.length > 0 && (
-              <span className="rounded bg-orange-600/40 px-1 text-[8px] font-bold text-orange-100 border border-orange-400/60">
-                🔥+{schlachtrufEffects.length * 10}
-              </span>
-            )}
-            {cowlEffects.length > 0 && (
-              <span className="rounded bg-lime-600/40 px-1 text-[8px] font-bold text-lime-100 border border-lime-400/60">
-                ⚡Cowl{cowlEffects.length > 1 ? `×${cowlEffects.length}` : ""}
-              </span>
-            )}
-            {noAttackEffects.length > 0 && (
-              <span className="rounded bg-rose-700/45 px-1 text-[8px] font-bold text-rose-100 border border-rose-400/60">
-                🚫Atk
-              </span>
-            )}
-            {robinDodgeEffects.length > 0 && (
-              <span className="rounded bg-fuchsia-600/45 px-1 text-[8px] font-bold text-fuchsia-100 border border-fuchsia-400/60">
-                🌸Ausw.
-              </span>
-            )}
-            {scarletEffects.length > 0 && (
-              <span className="rounded bg-red-600/45 px-1 text-[8px] font-bold text-red-100 border border-red-400/60">
-                🔴+20
-              </span>
-            )}
-            {skywalkEffects.length > 0 && (
-              <span className="rounded bg-sky-500/45 px-1 text-[8px] font-bold text-sky-100 border border-sky-300/70">
-                💨Sky60
-              </span>
-            )}
-            {banquetBonus > 0 && (
-              <span className="rounded bg-amber-600/45 px-1 text-[8px] font-bold text-amber-100 border border-amber-400/60">
-                🍽️+{banquetBonus}
-              </span>
-            )}
-            {boardChar.samehadaCounters > 0 && (
-              <span className="rounded bg-blue-500/30 px-1 text-[9px] font-bold text-blue-100 border border-blue-400/60">
-                🦈−{boardChar.samehadaCounters * 10}
-              </span>
-            )}
-            {boardChar.starDressForm && (
-              <span className="rounded bg-yellow-500/30 px-1 text-[9px] font-bold text-yellow-100 border border-yellow-400/60">
-                ⭐{boardChar.starDressForm}
-              </span>
-            )}
-            {boardChar.cursedByHidanId && (
-              <span className="rounded bg-red-600/40 px-1 text-[9px] font-bold text-red-100 border border-red-400/60">
-                🩸Fluch
-              </span>
-            )}
-            {boardChar.uravityTouchedTurn !== null && (
-              <span className="rounded bg-pink-500/35 px-1 text-[9px] font-bold text-pink-100 border border-pink-400/60">
-                🖐️Z{boardChar.uravityTouchedTurn}
-              </span>
-            )}
-            {boardChar.bountyMarked && (
-              <span className="rounded bg-amber-500/35 px-1 text-[9px] font-bold text-amber-100 border border-amber-400/60">
-                💰
-              </span>
-            )}
-            {boardChar.crazySlotsMultiplier && (
-              <span className="rounded bg-fuchsia-500/35 px-1 text-[9px] font-bold text-fuchsia-100 border border-fuchsia-400/60">
-                🎲×{boardChar.crazySlotsMultiplier}
-              </span>
-            )}
-            {boardChar.statuses.slice(0, 3).map((st) => {
-              const rem = formatRemainingTurns(boardChar.statusExpiries[st], currentTurn);
-              return (
-                <span key={st} className={`rounded px-1 text-[8px] font-semibold ${statusBadgeClass(st)}`}>
-                  {st.slice(0, 5)}
-                  {rem ? ` ${rem}` : ""}
-                </span>
-              );
-            })}
-          </div>
-        )}
+        {/* Board Character live stats */}
+        {boardChar && <div className="flex flex-wrap gap-0.5">{liveBadges}</div>}
       </div>
 
       {/* Bottom bar: moves preview or banlist */}
@@ -439,6 +536,161 @@ export function CardDetailPanel({
   const tempAttr = tempEffect?.attribute ?? null;
   const visualAttrStyle = isChar ? ATTRIBUTE_STYLE[tempAttr ?? card.attribute] : null;
   const itemStyle = !isChar ? ITEM_STYLE[card.itemType] : null;
+
+  // Option 1: Large sharp original full card at top + compact live status below (no duplicate static text!)
+  if (artUrl) {
+    return (
+      <div
+        className={`rounded-xl border p-3 bg-gradient-to-b space-y-2.5 ${
+          isChar ? `${visualAttrStyle!.bg} ${visualAttrStyle!.border}` : `${itemStyle!.bg} ${itemStyle!.border}`
+        }`}
+      >
+        <div
+          key={card.id}
+          className="relative mx-auto w-full max-w-[300px] aspect-[5/7] overflow-hidden rounded-xl border border-white/25 bg-slate-950 shadow-2xl"
+        >
+          <img
+            src={artUrl}
+            alt={card.name}
+            className="h-full w-full object-cover"
+          />
+          {boardChar && (
+            <div className="absolute right-2 top-2 rounded-lg bg-slate-950/90 px-2.5 py-1 text-xs font-black text-emerald-300 border border-emerald-400/60 shadow-lg backdrop-blur-sm">
+              {boardChar.currentHp} / {boardChar.maxHp} HP
+            </div>
+          )}
+        </div>
+
+        {/* Compact meta + live board status strip */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1">
+            {!isChar && (
+              <span className="rounded bg-slate-950/80 px-1.5 py-0.5 font-semibold text-slate-200 border border-white/15">
+                {card.deck}-Deck • {itemStyle!.label}
+              </span>
+            )}
+            {tempAttr && (
+              <span
+                className={`rounded px-1.5 py-0.5 font-extrabold border ring-1 ring-white/40 ${ATTRIBUTE_STYLE[tempAttr].badge}`}
+              >
+                🔄 Temp: {tempAttr}
+                {formatRemainingTurns(tempEffect?.expiresAfterTurn, currentTurn)
+                  ? ` (${formatRemainingTurns(tempEffect?.expiresAfterTurn, currentTurn)})`
+                  : ""}
+              </span>
+            )}
+            {card.maxCopies < 3 && (
+              <span className="rounded bg-rose-600/85 px-1.5 py-0.5 font-bold text-white">
+                Banlist: Max {card.maxCopies}
+              </span>
+            )}
+          </div>
+          {isChar && boardChar && (
+            <span
+              className={`rounded bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold border border-white/15 ${
+                boardChar.abilityUsed || boardChar.abilityDisabled ? "text-rose-300" : "text-emerald-300"
+              }`}
+            >
+              Fähigkeit:{" "}
+              {boardChar.abilityDisabled
+                ? `Deaktiviert${
+                    formatRemainingTurns(boardChar.abilityDisabledUntilTurn ?? undefined, currentTurn)
+                      ? ` (${formatRemainingTurns(boardChar.abilityDisabledUntilTurn ?? undefined, currentTurn)})`
+                      : ""
+                  }`
+                : card.name === "Sasuke"
+                  ? "Aktiv (Enton)"
+                  : !isCharacterAbilityManuallyActivatable(card)
+                    ? "Passiv"
+                    : card.name === "Franky" || card.name === "Bakugo" || card.name === "Takemichi"
+                      ? "Aktiv (Mehrfach)"
+                      : boardChar.abilityUsed
+                        ? "Verbraucht"
+                        : "Bereit (1×)"}
+            </span>
+          )}
+        </div>
+
+        {isChar &&
+          boardChar &&
+          (boardChar.equips.length > 0 ||
+            boardChar.statuses.length > 0 ||
+            boardChar.timedEffects.length > 0 ||
+            boardChar.extraMoves.length > 0 ||
+            boardChar.samehadaCounters > 0 ||
+            boardChar.magicAttacksBlockedUntilTurn !== null ||
+            boardChar.starDressForm !== null ||
+            boardChar.cursedByHidanId !== null ||
+            boardChar.uravityTouchedTurn !== null ||
+            boardChar.bountyMarked ||
+            boardChar.crazySlotsMultiplier !== null ||
+            boardChar.damageTakenLastRound > 0 ||
+            boardChar.notes) && (
+            <div className="rounded-lg bg-slate-950/70 p-2 border border-white/10 space-y-1.5 text-xs">
+              {boardChar.equips.length > 0 && (
+                <div>
+                  <span className="text-[10px] uppercase text-emerald-300 font-bold">Ausgerüstet: </span>
+                  {boardChar.equips.map((eq) => (
+                    <span
+                      key={eq.instanceId}
+                      className="mr-1 inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] text-emerald-200 border border-emerald-500/40"
+                    >
+                      {getCard(eq.cardId).name}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {boardChar.statuses.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {boardChar.statuses.map((st) => {
+                    const exp = boardChar.statusExpiries[st];
+                    const rem = formatRemainingTurns(exp, currentTurn);
+                    return (
+                      <span key={st} className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${statusBadgeClass(st)}`}>
+                        {st}
+                        {boardChar.incurableStatuses.includes(st) ? " (Unheilbar)" : ""}
+                        {rem ? ` (noch ${rem})` : exp !== undefined && exp < 90000 ? ` (bis Z${exp})` : ""}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              {(boardChar.timedEffects.length > 0 || boardChar.samehadaCounters > 0 || boardChar.magicAttacksBlockedUntilTurn !== null) && (
+                <div className="flex flex-wrap gap-1">
+                  {boardChar.timedEffects.map((ef, idx) => {
+                    const rem = formatRemainingTurns(ef.expiresAfterTurn, currentTurn);
+                    return (
+                      <span
+                        key={idx}
+                        className="rounded bg-indigo-500/25 border border-indigo-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-200"
+                      >
+                        ⏱️ {ef.kind}
+                        {ef.attribute ? ` (${ef.attribute})` : ""}
+                        {rem ? ` (noch ${rem})` : ` (bis Z${ef.expiresAfterTurn})`}
+                      </span>
+                    );
+                  })}
+                  {boardChar.samehadaCounters > 0 && (
+                    <span className="rounded bg-blue-500/25 border border-blue-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-200">
+                      🦈 Samehada: −{boardChar.samehadaCounters * 10} Magie-DMG
+                    </span>
+                  )}
+                  {boardChar.magicAttacksBlockedUntilTurn !== null && (
+                    <span className="rounded bg-rose-500/25 border border-rose-500/50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
+                      🚫 Magieangriffe gesperrt
+                      {boardChar.magicAttacksBlockedUntilTurn < 90000
+                        ? ` (bis Z${boardChar.magicAttacksBlockedUntilTurn})`
+                        : " (Permanent)"}
+                    </span>
+                  )}
+                </div>
+              )}
+              {boardChar.notes && <div className="text-[11px] text-amber-200">📝 Notiz: {boardChar.notes}</div>}
+            </div>
+          )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -497,19 +749,6 @@ export function CardDetailPanel({
           </div>
         )}
       </div>
-
-      {artUrl && (
-        <div
-          key={card.id}
-          className="mt-2.5 overflow-hidden rounded-xl border border-white/20 bg-slate-950/70 shadow-lg"
-        >
-          <img
-            src={artUrl}
-            alt={card.name}
-            className="w-full aspect-[4/3] max-h-48 object-cover object-top"
-          />
-        </div>
-      )}
 
       {isChar ? (
         <div className="mt-3 space-y-2 text-xs">

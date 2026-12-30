@@ -7,6 +7,7 @@ import {
   Copy,
   Dices,
   Download,
+  GraduationCap,
   Info,
   Lock,
   Plus,
@@ -29,12 +30,44 @@ interface DeckBuilderProps {
   syncStatus: "local" | "saving" | "saved" | "error";
   decks: DeckList[];
   activeDeckId: string;
+  autoStartTour?: boolean;
+  onStartTutorialDuel?: () => void;
   onSaveDeck: (updatedDeck: DeckList, nextDecks: DeckList[]) => void;
   onDeleteDeck: (deckId: string, nextDecks: DeckList[]) => void;
   onSelectActiveDeck: (id: string) => void;
   onOpenAuth: (mode: "login" | "register") => void;
   onBack: () => void;
 }
+
+const DECKBUILDER_TOUR_KEY = "tcg_deckbuilder_tour_done_v1";
+
+const DECKBUILDER_TOUR_STEPS = [
+  {
+    title: "1. Main-Deck vs. A-Deck Kategorien",
+    body: "Jedes Deck besteht aus zwei Stapeln: Im Main-Deck (40–60 Karten) liegen deine 👤 Charaktere und 📜 Main-Items. Im Ausrüstungs-Deck / A-Deck (20–30 Karten) liegen deine ⚡ Equip- & Quick-Items.",
+    target: "categories" as const,
+  },
+  {
+    title: "2. Schnell filtern & suchen",
+    body: "Wähle oben einen Anime oder ein Attribut aus, oder tippe direkt einen Namen, Move oder Effekt (z. B. „Heilen“ oder „Schild“) in die Suche ein.",
+    target: "filters" as const,
+  },
+  {
+    title: "3. Karten hinzufügen & Details ansehen",
+    body: "Mit + und − legst du Karten in dein Deck. Banlist-Limits (Max 1 / Max 2) werden automatisch geprüft. Ein Klick auf das Artwork oder „Details“ zeigt alle Fähigkeiten & Moves.",
+    target: "cards" as const,
+  },
+  {
+    title: "4. Decks verwalten & 🎲 Zufalls-Deck",
+    body: "Oben rechts wechselst du zwischen deinen Decks, erstellst ein leeres Deck oder klickst auf 🎲 für ein sofort spielbares, turnierlegales Zufalls-Deck (auch JSON Import/Export ist dabei).",
+    target: "deckControls" as const,
+  },
+  {
+    title: "5. Turnier-Check & automatische Speicherung",
+    body: "Sobald die Balken grün sind (40–60 Main & 20–30 A-Deck), ist dein Deck startklar! Änderungen werden sofort im Konto (Cloud) bzw. in der PC-App zusätzlich lokal gespeichert.",
+    target: "deckList" as const,
+  },
+];
 
 type BrowseCategory = "characters" | "mainItems" | "equipItems";
 const PAGE_SIZE = 9;
@@ -44,6 +77,8 @@ export function DeckBuilder({
   syncStatus,
   decks,
   activeDeckId,
+  autoStartTour = false,
+  onStartTutorialDuel,
   onSaveDeck,
   onDeleteDeck,
   onSelectActiveDeck,
@@ -60,6 +95,25 @@ export function DeckBuilder({
   const [deckListTab, setDeckListTab] = useState<"M" | "A">("M");
   const [detailCard, setDetailCard] = useState<CardDefinition | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [tourStep, setTourStep] = useState<number | null>(() => {
+    if (autoStartTour) return 0;
+    try {
+      return localStorage.getItem(DECKBUILDER_TOUR_KEY) ? null : 0;
+    } catch {
+      return null;
+    }
+  });
+
+  function finishTour() {
+    setTourStep(null);
+    try {
+      localStorage.setItem(DECKBUILDER_TOUR_KEY, "1");
+    } catch {
+      // ignore
+    }
+  }
+
+  const activeTour = viewMode === "builder" && tourStep !== null ? DECKBUILDER_TOUR_STEPS[tourStep] ?? null : null;
 
   const activeDeck = decks.find((d) => d.id === activeDeckId) ?? decks[0];
   const validation = useMemo(() => validateDeck(activeDeck), [activeDeck]);
@@ -358,7 +412,21 @@ export function DeckBuilder({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              setViewMode("builder");
+              setTourStep(0);
+            }}
+            title="Interaktive Deckbuilder-Tour starten"
+            className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer border ${
+              activeTour
+                ? "bg-amber-500 border-amber-300 text-slate-950"
+                : "bg-amber-500/15 border-amber-400/50 text-amber-200 hover:bg-amber-500/25"
+            }`}
+          >
+            <GraduationCap className="h-3.5 w-3.5" /> Tour
+          </button>
           <button
             onClick={() => setViewMode("builder")}
             className={`rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer ${
@@ -455,11 +523,79 @@ export function DeckBuilder({
           </div>
         </div>
       ) : (
-        <div className="mx-auto w-full max-w-[1440px] flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 p-4">
+        <div className="mx-auto w-full max-w-[1440px] flex-1 flex flex-col gap-3 p-4">
+          {/* Interactive DeckBuilder Guided Tour Banner */}
+          {activeTour && tourStep !== null && (
+            <div className="rounded-2xl border border-amber-400/70 bg-gradient-to-r from-indigo-950/95 via-slate-900/95 to-amber-950/70 p-4 shadow-xl space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-amber-500/25 border border-amber-400/60 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
+                    🎓 Deckbuilder-Tour • {tourStep + 1} / {DECKBUILDER_TOUR_STEPS.length}
+                  </span>
+                  <h3 className="text-sm font-black text-white">{activeTour.title}</h3>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={tourStep === 0}
+                    onClick={() => setTourStep((s) => (s !== null ? Math.max(0, s - 1) : null))}
+                    className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
+                  >
+                    ← Zurück
+                  </button>
+                  {tourStep < DECKBUILDER_TOUR_STEPS.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setTourStep((s) => (s !== null ? s + 1 : null))}
+                      className="rounded-lg bg-amber-500 px-3 py-1 text-xs font-extrabold text-slate-950 hover:bg-amber-400 cursor-pointer"
+                    >
+                      Weiter →
+                    </button>
+                  ) : (
+                    <>
+                      {onStartTutorialDuel && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            finishTour();
+                            onStartTutorialDuel();
+                          }}
+                          className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-extrabold text-white hover:bg-indigo-500 cursor-pointer"
+                        >
+                          ⚔️ Tutorial-Duell starten
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={finishTour}
+                        className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-extrabold text-white hover:bg-emerald-500 cursor-pointer"
+                      >
+                        ✓ Fertig
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={finishTour}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Schließen
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-slate-200 leading-relaxed">{activeTour.body}</p>
+            </div>
+          )}
+
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* LEFT: FOCUSED STEP-BY-STEP CARD BROWSER (8 cols) */}
           <div className="lg:col-span-8 flex flex-col gap-4">
             {/* Step 1: Category Tabs (Never show all 136 cards at once!) */}
-            <div className="grid grid-cols-3 gap-2">
+            <div
+              className={`grid grid-cols-3 gap-2 rounded-2xl transition ${
+                activeTour?.target === "categories" ? "ring-2 ring-amber-400 p-1.5 bg-amber-500/10" : ""
+              }`}
+            >
               <button
                 onClick={() => switchCategory("characters")}
                 className={`rounded-2xl border p-3 text-left transition cursor-pointer ${
@@ -500,7 +636,13 @@ export function DeckBuilder({
             </div>
 
             {/* Step 2: Clean Sub-Filter Pills (Anime pills for characters, Type pills for items) + Search */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-3">
+            <div
+              className={`rounded-2xl border bg-slate-900/70 p-3.5 space-y-3 transition ${
+                activeTour?.target === "filters"
+                  ? "border-amber-400 ring-2 ring-amber-400 shadow-lg shadow-amber-500/15"
+                  : "border-slate-800"
+              }`}
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 min-w-[200px]">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -610,7 +752,11 @@ export function DeckBuilder({
             </div>
 
             {/* Step 3: Calm 3x3 Paginated Card Grid (Max 9 Cards at a time!) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+            <div
+              className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 rounded-2xl transition ${
+                activeTour?.target === "cards" ? "ring-2 ring-amber-400 p-2 bg-amber-500/5" : ""
+              }`}
+            >
               {pageCards.map((card) => {
                 const count = deckCopyCounts.get(card.id) ?? 0;
                 const atLimit = count >= card.maxCopies;
@@ -620,79 +766,79 @@ export function DeckBuilder({
                 return (
                   <div
                     key={card.id}
-                    className={`flex flex-col justify-between rounded-2xl border p-3.5 transition bg-gradient-to-b ${
+                    className={`flex flex-col justify-between rounded-2xl border p-3 transition bg-gradient-to-b ${
                       isChar
                         ? `${ATTRIBUTE_STYLE[card.attribute].bg} ${ATTRIBUTE_STYLE[card.attribute].border}`
                         : `${ITEM_STYLE[card.itemType].bg} ${ITEM_STYLE[card.itemType].border}`
-                    } ${count > 0 ? "ring-1 ring-white/30" : ""}`}
+                    } ${count > 0 ? "ring-1 ring-white/35" : ""}`}
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="truncate text-base font-extrabold text-white">{card.name}</h3>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300">
-                            {isChar ? (
-                              <>
+                    {artUrl ? (
+                      /* Option 1: Full-Bleed Designed Card (5:7) without duplicate text */
+                      <button
+                        type="button"
+                        onClick={() => setDetailCard(card)}
+                        className="group relative mx-auto block w-full max-w-[215px] aspect-[5/7] overflow-hidden rounded-xl border border-white/25 bg-slate-950 shadow-lg cursor-pointer"
+                        title={`${card.name} – Klicken für Großansicht`}
+                      >
+                        <img
+                          src={artUrl}
+                          alt={card.name}
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                        />
+                      </button>
+                    ) : (
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="truncate text-base font-extrabold text-white">{card.name}</h3>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300">
+                              {isChar ? (
+                                <>
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 font-semibold border ${ATTRIBUTE_STYLE[card.attribute].badge}`}
+                                  >
+                                    {ATTRIBUTE_STYLE[card.attribute].icon} {card.attribute}
+                                  </span>
+                                  <span className="truncate">{card.anime}</span>
+                                </>
+                              ) : (
                                 <span
-                                  className={`rounded px-1.5 py-0.5 font-semibold border ${ATTRIBUTE_STYLE[card.attribute].badge}`}
+                                  className={`rounded px-1.5 py-0.5 font-semibold border ${ITEM_STYLE[card.itemType].badge}`}
                                 >
-                                  {ATTRIBUTE_STYLE[card.attribute].icon} {card.attribute}
+                                  {ITEM_STYLE[card.itemType].label}
                                 </span>
-                                <span className="truncate">{card.anime}</span>
-                              </>
-                            ) : (
-                              <span
-                                className={`rounded px-1.5 py-0.5 font-semibold border ${ITEM_STYLE[card.itemType].badge}`}
-                              >
-                                {ITEM_STYLE[card.itemType].label}
-                              </span>
-                            )}
+                              )}
+                            </div>
                           </div>
+
+                          {isChar && (
+                            <span className="shrink-0 rounded-lg bg-slate-950/85 px-2 py-1 text-xs font-black text-emerald-300 border border-emerald-500/40">
+                              {card.hp} HP
+                            </span>
+                          )}
                         </div>
 
-                        {isChar && (
-                          <span className="shrink-0 rounded-lg bg-slate-950/85 px-2 py-1 text-xs font-black text-emerald-300 border border-emerald-500/40">
-                            {card.hp} HP
-                          </span>
+                        {/* Clean readable preview */}
+                        <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-slate-200/90">
+                          {isChar
+                            ? `${card.ability.name}: ${card.ability.description || card.ability.raw}`
+                            : card.effect}
+                        </p>
+
+                        {isChar && card.moves.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {card.moves.map((m, i) => (
+                              <span
+                                key={i}
+                                className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-amber-200 border border-white/10"
+                              >
+                                {m.name} {m.damageFormula || (m.damage ? `${m.damage}` : "")}
+                              </span>
+                            ))}
+                          </div>
                         )}
                       </div>
-
-                      {/* Option 2: Framed Anime Artwork Window in DeckBuilder */}
-                      {artUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setDetailCard(card)}
-                          className="mt-2.5 block w-full overflow-hidden rounded-xl border border-white/20 bg-slate-950/70 shadow-md cursor-pointer group"
-                          title="Klicken für volle Karten-Details"
-                        >
-                          <img
-                            src={artUrl}
-                            alt={card.name}
-                            className="h-32 w-full object-cover object-top transition-transform duration-200 group-hover:scale-[1.03]"
-                          />
-                        </button>
-                      )}
-
-                      {/* Clean readable preview */}
-                      <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-slate-200/90">
-                        {isChar
-                          ? `${card.ability.name}: ${card.ability.description || card.ability.raw}`
-                          : card.effect}
-                      </p>
-
-                      {isChar && card.moves.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {card.moves.map((m, i) => (
-                            <span
-                              key={i}
-                              className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-amber-200 border border-white/10"
-                            >
-                              {m.name} {m.damageFormula || (m.damage ? `${m.damage}` : "")}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                    )}
 
                     {/* Footer: Details + Add/Remove */}
                     <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5">
@@ -773,7 +919,13 @@ export function DeckBuilder({
 
           {/* RIGHT: CLEAN DECK DRAWER (4 cols) */}
           <div className="lg:col-span-4 flex flex-col gap-3">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-4 space-y-3">
+            <div
+              className={`rounded-2xl border bg-slate-900/85 p-4 space-y-3 transition ${
+                activeTour?.target === "deckControls"
+                  ? "border-amber-400 ring-2 ring-amber-400 shadow-lg shadow-amber-500/15"
+                  : "border-slate-800"
+              }`}
+            >
               {/* Deck Switcher + Actions */}
               <div className="flex items-center gap-1.5">
                 <select
@@ -916,7 +1068,13 @@ export function DeckBuilder({
             </div>
 
             {/* Single Clean Tabbed Deck Card List */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-3.5 flex flex-col flex-1">
+            <div
+              className={`rounded-2xl border bg-slate-900/80 p-3.5 flex flex-col flex-1 transition ${
+                activeTour?.target === "deckList"
+                  ? "border-amber-400 ring-2 ring-amber-400 shadow-lg shadow-amber-500/15"
+                  : "border-slate-800"
+              }`}
+            >
               <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-950 p-1 border border-slate-800 mb-3">
                 <button
                   onClick={() => setDeckListTab("M")}
@@ -952,7 +1110,7 @@ export function DeckBuilder({
                         <img
                           src={thumbUrl}
                           alt={card.name}
-                          className="h-8 w-10 shrink-0 rounded-md border border-white/15 object-cover object-top"
+                          className="h-10 w-[29px] shrink-0 rounded border border-white/20 object-cover"
                         />
                       )}
                       <div className="min-w-0">
@@ -1001,6 +1159,7 @@ export function DeckBuilder({
                 )}
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}

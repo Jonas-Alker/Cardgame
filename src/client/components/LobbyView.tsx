@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   FolderOpen,
+  GraduationCap,
   Image as ImageIcon,
   KeyRound,
   Layers,
@@ -70,6 +71,7 @@ interface LobbyViewProps {
   lanStatus: LanStatus | null;
   localDecksPath: string | null;
   onOpenDeckBuilder: () => void;
+  onStartTutorial: () => void;
   onOpenRuleset: () => void;
   onOpenAuth: (mode: "login" | "register") => void;
   onLogout: () => void;
@@ -99,6 +101,7 @@ export function LobbyView({
   lanStatus,
   localDecksPath,
   onOpenDeckBuilder,
+  onStartTutorial,
   onOpenRuleset,
   onOpenAuth,
   onLogout,
@@ -519,6 +522,12 @@ export function LobbyView({
                   <FolderOpen className="h-3.5 w-3.5 text-amber-400" /> Lokale Decks
                 </button>
               )}
+              <button
+                onClick={onStartTutorial}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-sm font-bold text-amber-200 hover:bg-amber-500/25 transition cursor-pointer shrink-0"
+              >
+                <GraduationCap className="h-4 w-4 text-amber-300" /> Tutorial
+              </button>
               <button
                 onClick={onOpenRuleset}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-bold text-slate-200 hover:bg-slate-700 transition cursor-pointer shrink-0"

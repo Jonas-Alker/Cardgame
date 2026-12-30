@@ -7,6 +7,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.0",
+    title: "Interaktives Tutorial-Duell, Deckbuilder-Tour & Vollbild-Karten (Option 1)",
+    tag: "Großes Update",
+    changes: [
+      "Vollbild-Kartendarstellung (Option 1) für alle 25 designten Originalkarten von RedRacer: 1:1 im 5:7-Format ohne doppelten Text auf Hand, Feld, Item-Zonen, im Deckbuilder und in der Großansicht – nur Live-Werte (HP, Schilde, Zähler, Status, Temp-Attribut) schweben als kompakte Badges darüber.",
+      "Neuer „🎓 Tutorial“-Button in der Lobby: startet sofort ein geführtes Offline-Trainingsduell gegen den automatischen Sensei Bot (komplett mit den neuen Vollbild-Karten).",
+      "Live-Tutorial-Coach in 8 Schritten: erklärt Mulligan, Startspieler-Regel, 2 Fokus-Attribute, Ziehstapel, Gratis- & 60-HP-Beschwörung, Item-/Equip-Zonen, Battle Phase, Direktangriffe und die LIFO-Reaktionskette – synchron zu jeder eigenen Aktion.",
+      "Neue interaktive 5-Schritt-Tour im Deckbuilder: startet automatisch beim ersten Besuch (und jederzeit über den „🎓 Tour“-Button) mit hervorgehobenen Bereichen für Kategorien, Filter, Banlist-Limits, 🎲 Zufalls-Deck und Turnier-Check.",
+    ],
+  },
+  {
     version: "0.5.1",
     title: "25 neue Karten-Artworks & eigene TCG-Kartenrückseite",
     tag: "Visuals",

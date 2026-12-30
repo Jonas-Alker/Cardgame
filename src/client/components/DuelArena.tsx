@@ -49,6 +49,7 @@ import {
   setSoundVolume,
 } from "../lib/sound";
 import { getInstalledCardArtUrl } from "../../shared/installed-art";
+import { getTutorialCoach } from "../lib/tutorial";
 import { CardDetailPanel, CardTile, DrawPileCard, HiddenHandCardBack } from "./CardVisual";
 import { PlayerAvatar } from "./PlayerAvatar";
 
@@ -59,6 +60,9 @@ interface DuelArenaProps {
   playerName: string;
   playerAvatar?: string;
   lanStatus?: LanStatus | null;
+  tutorialMode?: boolean;
+  onRestartTutorial?: () => void;
+  onOpenDeckBuilderTour?: () => void;
   error: string | null;
   onAction: (action: GameAction, explicitSeat?: PlayerSeat) => void;
   onSwitchHotseatSeat: (seat: PlayerSeat) => void;
@@ -100,12 +104,17 @@ export function DuelArena({
   playerName,
   playerAvatar,
   lanStatus,
+  tutorialMode = false,
+  onRestartTutorial,
+  onOpenDeckBuilderTour,
   error,
   onAction,
   onSwitchHotseatSeat,
   onOpenRuleset,
   onLeave,
 }: DuelArenaProps) {
+  const [tutorialMinimized, setTutorialMinimized] = useState(false);
+  const tutorialCoach = tutorialMode ? getTutorialCoach(view) : null;
   const mySeat = view.viewerSeat;
   const oppSeat: PlayerSeat = mySeat === 0 ? 1 : 0;
   const me = view.players[mySeat];
@@ -1239,6 +1248,75 @@ export function DuelArena({
       <div className="grid flex-1 grid-cols-1 xl:grid-cols-12 overflow-hidden">
         {/* PLAYMAT */}
         <div className="xl:col-span-8 2xl:col-span-9 flex flex-col justify-between gap-2 p-3 overflow-y-auto relative">
+          {/* INTERACTIVE TUTORIAL COACH BANNER */}
+          {tutorialCoach && (
+            <div
+              className={`rounded-2xl border shadow-xl transition-all ${
+                tutorialCoach.completed
+                  ? "border-emerald-400/70 bg-gradient-to-r from-emerald-950/90 via-slate-900/95 to-indigo-950/85"
+                  : "border-amber-400/70 bg-gradient-to-r from-indigo-950/95 via-slate-900/95 to-amber-950/70"
+              } ${tutorialMinimized ? "px-3.5 py-2" : "p-3.5 space-y-2"}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="rounded-full bg-amber-500/20 border border-amber-400/50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200 shrink-0">
+                    🎓 {tutorialCoach.badge}
+                  </span>
+                  <h3 className="truncate text-sm font-black text-white">{tutorialCoach.title}</h3>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onOpenDeckBuilderTour && (
+                    <button
+                      type="button"
+                      onClick={onOpenDeckBuilderTour}
+                      className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+                    >
+                      📚 Deckbuilder-Tour
+                    </button>
+                  )}
+                  {onRestartTutorial && (
+                    <button
+                      type="button"
+                      onClick={onRestartTutorial}
+                      className="rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                    >
+                      ↺ Neu starten
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTutorialMinimized((v) => !v)}
+                    className="rounded-lg border border-slate-700 bg-slate-800/90 px-2 py-1 text-[11px] font-semibold text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    {tutorialMinimized ? "Aufklappen" : "Minimieren"}
+                  </button>
+                </div>
+              </div>
+
+              {!tutorialMinimized && (
+                <>
+                  {/* Progress bar */}
+                  <div className="h-1.5 w-full rounded-full bg-slate-950/90 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        tutorialCoach.completed ? "bg-emerald-400" : "bg-gradient-to-r from-indigo-400 to-amber-400"
+                      }`}
+                      style={{ width: `${Math.round((tutorialCoach.step / tutorialCoach.totalSteps) * 100)}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-slate-200 leading-relaxed">{tutorialCoach.body}</p>
+                  <div className="rounded-xl border border-amber-400/40 bg-slate-950/75 px-3 py-2 text-xs font-bold text-amber-200 flex items-start gap-2">
+                    <span className="shrink-0">👉</span>
+                    <span>{tutorialCoach.task}</span>
+                  </div>
+                  {tutorialCoach.tip && (
+                    <div className="text-[11px] text-sky-300/90">💡 Tipp: {tutorialCoach.tip}</div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
           {/* SETUP OVERLAYS (Mulligan, Starter, Attributes, Game Over, Peek) */}
           {view.phase === "SETUP_MULLIGAN" && (
             <div className="rounded-2xl border border-indigo-500/60 bg-slate-900/95 p-5 shadow-2xl space-y-3">
@@ -1637,27 +1715,40 @@ export function DuelArena({
                     }`}
                   >
                     {it ? (
-                      <div className="w-full text-center space-y-1">
-                        {itemArt && (
+                      itemArt ? (
+                        <div className="relative mx-auto w-[72px] aspect-[5/7] overflow-hidden rounded-lg border border-white/25 bg-slate-950 shadow-md">
                           <img
                             src={itemArt}
                             alt={getCard(it.cardId).name}
-                            className="mx-auto h-9 w-full rounded-md border border-white/15 object-cover object-center"
+                            className="h-full w-full object-cover"
                           />
-                        )}
-                        <div className="truncate text-[11px] font-bold text-white leading-tight">
-                          {getCard(it.cardId).name}
-                          {it.stackedCards && it.stackedCards.length > 1 ? ` ×${it.stackedCards.length}` : ""}
+                          {it.stackedCards && it.stackedCards.length > 1 && (
+                            <span className="absolute right-0.5 top-0.5 rounded bg-slate-950/90 px-1 text-[8px] font-black text-amber-300 border border-amber-400/60">
+                              ×{it.stackedCards.length}
+                            </span>
+                          )}
+                          {(eqName || (it.blockedAttribute && it.forcedAttribute)) && (
+                            <div className="absolute inset-x-0.5 bottom-0.5 rounded bg-slate-950/88 px-1 py-0.5 text-center text-[7.5px] font-bold text-emerald-200 truncate border border-white/15">
+                              {eqName ? `🗡️ ${eqName}` : `🚫${it.blockedAttribute}/⚔️${it.forcedAttribute}`}
+                            </div>
+                          )}
                         </div>
-                        <div className="text-[9px] text-slate-400">
-                          {eqName ? `🗡️ → ${eqName}` : it.itemType}
-                        </div>
-                        {it.blockedAttribute && it.forcedAttribute && (
-                          <div className="text-[8px] font-bold text-amber-300">
-                            🚫{it.blockedAttribute} / ⚔️{it.forcedAttribute}
+                      ) : (
+                        <div className="w-full text-center space-y-1">
+                          <div className="truncate text-[11px] font-bold text-white leading-tight">
+                            {getCard(it.cardId).name}
+                            {it.stackedCards && it.stackedCards.length > 1 ? ` ×${it.stackedCards.length}` : ""}
                           </div>
-                        )}
-                      </div>
+                          <div className="text-[9px] text-slate-400">
+                            {eqName ? `🗡️ → ${eqName}` : it.itemType}
+                          </div>
+                          {it.blockedAttribute && it.forcedAttribute && (
+                            <div className="text-[8px] font-bold text-amber-300">
+                              🚫{it.blockedAttribute} / ⚔️{it.forcedAttribute}
+                            </div>
+                          )}
+                        </div>
+                      )
                     ) : (
                       `Item ${iz + 1}`
                     )}
@@ -1852,27 +1943,40 @@ export function DuelArena({
                     }`}
                   >
                     {it ? (
-                      <div className="w-full text-center space-y-1">
-                        {itemArt && (
+                      itemArt ? (
+                        <div className="relative mx-auto w-[72px] aspect-[5/7] overflow-hidden rounded-lg border border-white/25 bg-slate-950 shadow-md">
                           <img
                             src={itemArt}
                             alt={getCard(it.cardId).name}
-                            className="mx-auto h-9 w-full rounded-md border border-white/15 object-cover object-center"
+                            className="h-full w-full object-cover"
                           />
-                        )}
-                        <div className="truncate text-[11px] font-bold text-white leading-tight">
-                          {getCard(it.cardId).name}
-                          {it.stackedCards && it.stackedCards.length > 1 ? ` ×${it.stackedCards.length}` : ""}
+                          {it.stackedCards && it.stackedCards.length > 1 && (
+                            <span className="absolute right-0.5 top-0.5 rounded bg-slate-950/90 px-1 text-[8px] font-black text-amber-300 border border-amber-400/60">
+                              ×{it.stackedCards.length}
+                            </span>
+                          )}
+                          {(eqName || (it.blockedAttribute && it.forcedAttribute)) && (
+                            <div className="absolute inset-x-0.5 bottom-0.5 rounded bg-slate-950/88 px-1 py-0.5 text-center text-[7.5px] font-bold text-emerald-200 truncate border border-white/15">
+                              {eqName ? `🗡️ ${eqName}` : `🚫${it.blockedAttribute}/⚔️${it.forcedAttribute}`}
+                            </div>
+                          )}
                         </div>
-                        <div className="text-[9px] text-slate-400">
-                          {eqName ? `🗡️ → ${eqName}` : it.itemType}
-                        </div>
-                        {it.blockedAttribute && it.forcedAttribute && (
-                          <div className="text-[8px] font-bold text-amber-300">
-                            🚫{it.blockedAttribute} / ⚔️{it.forcedAttribute}
+                      ) : (
+                        <div className="w-full text-center space-y-1">
+                          <div className="truncate text-[11px] font-bold text-white leading-tight">
+                            {getCard(it.cardId).name}
+                            {it.stackedCards && it.stackedCards.length > 1 ? ` ×${it.stackedCards.length}` : ""}
                           </div>
-                        )}
-                      </div>
+                          <div className="text-[9px] text-slate-400">
+                            {eqName ? `🗡️ → ${eqName}` : it.itemType}
+                          </div>
+                          {it.blockedAttribute && it.forcedAttribute && (
+                            <div className="text-[8px] font-bold text-amber-300">
+                              🚫{it.blockedAttribute} / ⚔️{it.forcedAttribute}
+                            </div>
+                          )}
+                        </div>
+                      )
                     ) : canDropItem ? (
                       `+ Item ${iz + 1} ablegen`
                     ) : (
