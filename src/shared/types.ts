@@ -314,6 +314,7 @@ export interface PeekState {
 export interface PlayerState {
   seat: PlayerSeat;
   name: string;
+  avatar?: string;
   connected: boolean;
   ready: boolean;
   deckName: string;
@@ -456,6 +457,7 @@ export interface GameState {
 export interface PlayerPublicView {
   seat: PlayerSeat;
   name: string;
+  avatar?: string;
   connected: boolean;
   ready: boolean;
   deckName: string;
@@ -520,7 +522,7 @@ export interface ClientGameView {
 }
 
 export type GameAction =
-  | { type: "SET_DECK"; deck: DeckList; playerName?: string }
+  | { type: "SET_DECK"; deck: DeckList; playerName?: string; avatar?: string }
   | { type: "SET_READY"; ready: boolean }
   | { type: "SET_SPECTATOR_HAND"; allow: boolean }
   | { type: "MULLIGAN"; keep: boolean }

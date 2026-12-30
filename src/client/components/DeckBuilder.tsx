@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Cloud,
   Copy,
+  Dices,
   Download,
   Info,
   Lock,
@@ -174,6 +175,76 @@ export function DeckBuilder({
     };
     const nextDecks = [newDeck, ...decks];
     onSaveDeck(newDeck, nextDecks);
+    onSelectActiveDeck(id);
+  }
+
+  function createRandomLegalDeck() {
+    const pickRandom = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+    const shuffled = <T,>(arr: T[]): T[] => {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    };
+
+    // Pick 2 synergizing primary attributes so the random deck plays well!
+    const focusAttrs = shuffled([...ALL_ATTRIBUTES]).slice(0, 2);
+    const counts = new Map<string, number>();
+    const mainDeck: string[] = [];
+    const equipDeck: string[] = [];
+
+    const tryAdd = (card: CardDefinition, target: string[], limit: number): boolean => {
+      if (target.length >= limit) return false;
+      const cur = counts.get(card.id) ?? 0;
+      if (cur >= card.maxCopies) return false;
+      counts.set(card.id, cur + 1);
+      target.push(card.id);
+      return true;
+    };
+
+    const focusChars = CARD_CATALOG.characters.filter(
+      (c) => focusAttrs.includes(c.attribute) || c.secondaryAttributes.some((a) => focusAttrs.includes(a))
+    );
+    const allChars = CARD_CATALOG.characters;
+    const mainItems = CARD_CATALOG.items.filter((it) => it.deck === "M");
+    const equipItems = CARD_CATALOG.items.filter((it) => it.deck === "A");
+
+    // 1. Add ~16 focus-attribute characters (usually 2 copies each)
+    for (const c of shuffled(focusChars)) {
+      if (mainDeck.length >= 16) break;
+      const copies = Math.min(c.maxCopies, Math.random() < 0.7 ? 2 : 3);
+      for (let k = 0; k < copies && mainDeck.length < 18; k++) tryAdd(c, mainDeck, 40);
+    }
+    // 2. Top up to ~22 characters from entire pool
+    let guard = 0;
+    while (mainDeck.length < 22 && guard++ < 400) {
+      const c = pickRandom(allChars);
+      tryAdd(c, mainDeck, 40);
+    }
+    // 3. Fill remaining Main-Deck to 40 with random M-Items
+    guard = 0;
+    while (mainDeck.length < 40 && guard++ < 500) {
+      const it = pickRandom(mainItems);
+      tryAdd(it, mainDeck, 40);
+    }
+    // 4. Fill A-Deck to 22 legal Equip/A-Items
+    guard = 0;
+    while (equipDeck.length < 22 && guard++ < 500) {
+      const it = pickRandom(equipItems);
+      tryAdd(it, equipDeck, 22);
+    }
+
+    const id = `deck-rnd-${Date.now()}`;
+    const randomDeck: DeckList = {
+      id,
+      name: `🎲 Zufall (${focusAttrs.join("/")})`,
+      mainDeck,
+      equipDeck,
+    };
+    const nextDecks = [randomDeck, ...decks];
+    onSaveDeck(randomDeck, nextDecks);
     onSelectActiveDeck(id);
   }
 
@@ -700,10 +771,17 @@ export function DeckBuilder({
                 </select>
                 <button
                   onClick={createNewDeck}
-                  title="Neues Deck"
+                  title="Neues leeres Deck"
                   className="rounded-xl border border-slate-700 bg-slate-800 p-2 text-slate-200 hover:bg-slate-700 cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={createRandomLegalDeck}
+                  title="Turnierlegales Zufalls-Deck generieren"
+                  className="rounded-xl border border-indigo-500/60 bg-indigo-600/80 p-2 text-white hover:bg-indigo-500 cursor-pointer"
+                >
+                  <Dices className="h-4 w-4" />
                 </button>
                 <button
                   onClick={duplicateDeck}

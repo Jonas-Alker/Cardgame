@@ -7,6 +7,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.5.0",
+    title: "Aufgeräumte Lobby, User-Dropdown, Profilbilder, Passwort ändern & Zufalls-Deck",
+    tag: "Großes Update",
+    changes: [
+      "Aufgeräumter Startbildschirm: Untertitel unter „Anime TCG Arena“ entfernt und obere Leiste zu einem sauberen User-Dropdown-Menü zusammengefasst (Lautstärke bleibt direkt griffbereit daneben).",
+      "Player Icons / Profilbilder: 16 thematische Embleme oder eigenes Bild hochladen (automatisch auf 128×128 px skaliert), dauerhaft im Konto gespeichert und direkt in Lobby, Warteraum & Arena sichtbar.",
+      "Passwort ändern im angemeldeten Zustand (Altes Passwort → Neues Passwort) direkt über das User-Dropdown.",
+      "Neuer „🎲 Zufalls-Deck“-Button im Deckbuilder: generiert mit 1 Klick ein turnierlegales, spielbares Zufalls-Deck (2 Fokus-Attribute, 40 M-Deck / 22 A-Deck, Banlist-geprüft).",
+    ],
+  },
+  {
     version: "0.4.8",
     title: "Passwort-Reset per Benutzername ODER E-Mail",
     tag: "Update",

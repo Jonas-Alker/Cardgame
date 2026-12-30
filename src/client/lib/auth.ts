@@ -16,6 +16,7 @@ export interface AuthResponse {
   ok: boolean;
   username?: string;
   email?: string;
+  avatar?: string;
   token?: string;
   decks?: DeckList[];
   error?: string;
@@ -71,6 +72,37 @@ export async function apiResetPassword(
     body: JSON.stringify({ identifier, code, newPassword }),
   });
   return (await res.json()) as AuthResponse;
+}
+
+export async function apiChangePassword(
+  token: string,
+  currentPassword: string,
+  newPassword: string
+): Promise<{ ok: boolean; token?: string; error?: string }> {
+  const res = await fetch(apiUrl("/api/auth/change-password"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  return (await res.json()) as { ok: boolean; token?: string; error?: string };
+}
+
+export async function apiUpdateAvatar(
+  token: string,
+  avatar: string
+): Promise<{ ok: boolean; avatar?: string; error?: string }> {
+  const res = await fetch(apiUrl("/api/auth/avatar"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ avatar }),
+  });
+  return (await res.json()) as { ok: boolean; avatar?: string; error?: string };
 }
 
 export async function apiLogin(username: string, password: string): Promise<AuthResponse> {

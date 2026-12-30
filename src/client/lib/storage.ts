@@ -4,6 +4,7 @@ import type { DeckList } from "../../shared/types";
 const DECKS_KEY = "anime_tcg_decks_v1";
 const ACTIVE_DECK_KEY = "anime_tcg_active_deck_v1";
 const PLAYER_NAME_KEY = "anime_tcg_player_name_v1";
+const PLAYER_AVATAR_KEY = "anime_tcg_player_avatar_v1";
 const CLIENT_TOKEN_KEY = "anime_tcg_client_token_v1";
 
 export function loadDecks(): DeckList[] {
@@ -38,6 +39,15 @@ export function loadPlayerName(): string {
 
 export function savePlayerName(name: string) {
   localStorage.setItem(PLAYER_NAME_KEY, name);
+}
+
+export function loadPlayerAvatar(): string {
+  return localStorage.getItem(PLAYER_AVATAR_KEY) || "";
+}
+
+export function savePlayerAvatar(avatar: string) {
+  if (avatar) localStorage.setItem(PLAYER_AVATAR_KEY, avatar);
+  else localStorage.removeItem(PLAYER_AVATAR_KEY);
 }
 
 export function getClientToken(): string {

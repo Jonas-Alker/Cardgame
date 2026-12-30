@@ -1,9 +1,12 @@
 import {
   BookOpen,
+  ChevronDown,
   Cloud,
   Download,
   Eye,
   FolderOpen,
+  Image as ImageIcon,
+  KeyRound,
   Layers,
   Lock,
   LogIn,
@@ -21,12 +24,14 @@ import {
   VolumeX,
   Wifi,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ALL_CARDS, validateDeck } from "../../shared/cards";
+import { AVATAR_PRESETS } from "../../shared/avatars";
 import { CHANGELOG } from "../../shared/changelog";
 import { canAccessCardUploads } from "../../shared/upload-access";
 import { APP_VERSION, GIT_SHA } from "../../shared/version";
 import { CardUploadsModal } from "./CardUploadsModal";
+import { PlayerAvatar, resizeImageToAvatarDataUrl } from "./PlayerAvatar";
 import type { DeckList } from "../../shared/types";
 import {
   applyAppUpdate,
@@ -41,13 +46,16 @@ import {
   type UpdateCheckResult,
 } from "../lib/api";
 import { isSoundEnabled, playSound, setSoundEnabled } from "../lib/sound";
-import { apiUpdateEmail } from "../lib/auth";
+import { apiChangePassword, apiUpdateAvatar, apiUpdateEmail } from "../lib/auth";
 
 interface LobbyViewProps {
   authUser: string | null;
   authToken: string | null;
   authEmail: string;
   onAuthEmailUpdated: (email: string) => void;
+  playerAvatar: string;
+  onAvatarUpdated: (avatar: string) => void;
+  onTokenUpdated: (token: string) => void;
   playerName: string;
   onChangePlayerName: (name: string) => void;
   decks: DeckList[];
@@ -74,6 +82,9 @@ export function LobbyView({
   authToken,
   authEmail,
   onAuthEmailUpdated,
+  playerAvatar,
+  onAvatarUpdated,
+  onTokenUpdated,
   playerName,
   onChangePlayerName,
   decks,
@@ -112,7 +123,59 @@ export function LobbyView({
   const [emailDraft, setEmailDraft] = useState(authEmail);
   const [emailSaving, setEmailSaving] = useState(false);
   const [emailFeedback, setEmailFeedback] = useState<string | null>(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
+  const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [pwOld, setPwOld] = useState("");
+  const [pwNew, setPwNew] = useState("");
+  const [pwConfirm, setPwConfirm] = useState("");
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwFeedback, setPwFeedback] = useState<string | null>(null);
+  const [avatarModalOpen, setAvatarModalOpen] = useState(false);
+  const [avatarSaving, setAvatarSaving] = useState(false);
+  const [avatarFeedback, setAvatarFeedback] = useState<string | null>(null);
   const showCardUploadBtn = !inLanMode && !!authToken && canAccessCardUploads(authUser);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setUserMenuOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [userMenuOpen]);
+
+  async function saveSelectedAvatar(nextAvatar: string) {
+    setAvatarFeedback(null);
+    if (!authToken || inLanMode) {
+      onAvatarUpdated(nextAvatar);
+      setAvatarFeedback("✅ Profilbild lokal gespeichert.");
+      return;
+    }
+    setAvatarSaving(true);
+    try {
+      const res = await apiUpdateAvatar(authToken, nextAvatar);
+      if (!res.ok) {
+        setAvatarFeedback(`⚠️ ${res.error || "Speichern fehlgeschlagen."}`);
+      } else {
+        onAvatarUpdated(res.avatar ?? nextAvatar);
+        setAvatarFeedback("✅ Profilbild im Konto gespeichert!");
+      }
+    } catch {
+      setAvatarFeedback("⚠️ Server nicht erreichbar.");
+    } finally {
+      setAvatarSaving(false);
+    }
+  }
 
   async function runUpdateCheck(silent = false) {
     setUpdateChecking(true);
@@ -191,60 +254,16 @@ export function LobbyView({
           </div>
         )}
 
-        {/* Account Status Bar */}
+        {/* Clean Top Account Bar (Volume outside + User Profile Dropdown) */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-2.5">
           {authUser ? (
             <>
-              <div className="flex items-center gap-2 text-xs">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  <Lock className="h-3.5 w-3.5" />
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 border border-emerald-500/30">
+                  <Cloud className="h-3 w-3" /> Private Cloud-Decks ({decks.length})
                 </span>
-                <div>
-                  <div className="font-bold text-white flex items-center gap-1.5">
-                    {authUser}
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
-                      <Cloud className="h-3 w-3" /> Private Cloud-Decks
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    Deine {decks.length} Decks sind privat in deinem Konto gespeichert.
-                  </div>
-                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {showCardUploadBtn && (
-                  <button
-                    type="button"
-                    onClick={() => setUploadsOpen(true)}
-                    title="Karten-Artwork hochladen (Ordner, PNG, JPG, PDF)"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-600/80 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
-                  >
-                    <Upload className="h-3.5 w-3.5" /> Karten-Upload
-                  </button>
-                )}
-                {!inLanMode && authToken && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmailDraft(authEmail);
-                      setEmailFeedback(null);
-                      setEmailModalOpen(true);
-                    }}
-                    title={
-                      authEmail
-                        ? `Reset-E-Mail: ${authEmail} (klicken zum Ändern)`
-                        : "E-Mail für Passwort-Reset hinterlegen"
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                      authEmail
-                        ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/40"
-                        : "border-amber-500/50 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50"
-                    }`}
-                  >
-                    <Mail className="h-3.5 w-3.5" />
-                    {authEmail ? "Reset-E-Mail ✓" : "Reset-E-Mail setzen"}
-                  </button>
-                )}
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -254,57 +273,146 @@ export function LobbyView({
                     if (next) playSound("uiClick");
                   }}
                   title={soundOn ? "Ton stummschalten" : "Ton einschalten"}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-800 p-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
                 >
-                  {soundOn ? <Volume2 className="h-3.5 w-3.5 text-sky-300" /> : <VolumeX className="h-3.5 w-3.5 text-slate-500" />}
+                  {soundOn ? <Volume2 className="h-4 w-4 text-sky-300" /> : <VolumeX className="h-4 w-4 text-slate-500" />}
                 </button>
-                <button
-                  onClick={onLogout}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
-                >
-                  <LogOut className="h-3.5 w-3.5" /> Abmelden
-                </button>
+
+                {/* User Dropdown Menu */}
+                <div ref={userMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setUserMenuOpen((v) => !v)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/90 pl-1.5 pr-3 py-1 text-xs font-bold text-white hover:border-indigo-400/60 hover:bg-slate-800 transition cursor-pointer"
+                  >
+                    <PlayerAvatar name={authUser} avatar={playerAvatar} size="sm" />
+                    <span className="max-w-[140px] truncate">{authUser}</span>
+                    <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${userMenuOpen ? "rotate-180" : ""}`} />
+                  </button>
+
+                  {userMenuOpen && (
+                    <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-slate-700 bg-slate-900/98 shadow-2xl shadow-black/60 p-1.5 z-40 backdrop-blur">
+                      <div className="flex items-center gap-2.5 px-3 py-2.5 border-b border-slate-800">
+                        <PlayerAvatar name={authUser} avatar={playerAvatar} size="md" />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-extrabold text-white">{authUser}</div>
+                          <div className="truncate text-[11px] text-slate-400">
+                            {authEmail || "Keine Reset-E-Mail hinterlegt"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="py-1 space-y-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            setAvatarFeedback(null);
+                            setAvatarModalOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer text-left"
+                        >
+                          <ImageIcon className="h-4 w-4 text-sky-400" />
+                          <span>Profilbild ändern</span>
+                        </button>
+
+                        {!inLanMode && authToken && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUserMenuOpen(false);
+                                setPwOld("");
+                                setPwNew("");
+                                setPwConfirm("");
+                                setPwFeedback(null);
+                                setPwModalOpen(true);
+                              }}
+                              className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer text-left"
+                            >
+                              <KeyRound className="h-4 w-4 text-amber-400" />
+                              <span>Passwort ändern</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUserMenuOpen(false);
+                                setEmailDraft(authEmail);
+                                setEmailFeedback(null);
+                                setEmailModalOpen(true);
+                              }}
+                              className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer text-left"
+                            >
+                              <span className="inline-flex items-center gap-2.5">
+                                <Mail className="h-4 w-4 text-emerald-400" />
+                                <span>Reset-E-Mail</span>
+                              </span>
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                  authEmail
+                                    ? "bg-emerald-500/20 text-emerald-300"
+                                    : "bg-amber-500/20 text-amber-300"
+                                }`}
+                              >
+                                {authEmail ? "✓" : "Offen"}
+                              </span>
+                            </button>
+                          </>
+                        )}
+
+                        {showCardUploadBtn && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              setUploadsOpen(true);
+                            }}
+                            className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-indigo-200 hover:bg-indigo-950/60 cursor-pointer text-left"
+                          >
+                            <Upload className="h-4 w-4 text-indigo-400" />
+                            <span>Karten-Upload</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="border-t border-slate-800 pt-1 mt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            onLogout();
+                          }}
+                          className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-950/50 cursor-pointer text-left"
+                        >
+                          <LogOut className="h-4 w-4" />
+                          <span>Abmelden</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </>
           ) : (
             <>
-              <div className="text-xs text-slate-300">
-                <strong className="text-amber-300">Gast-Modus:</strong> Decks werden nur lokal in diesem Browser gespeichert. Erstelle ein Konto für private Cloud-Decks!
+              <div className="flex items-center gap-2 text-xs text-slate-300">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAvatarFeedback(null);
+                    setAvatarModalOpen(true);
+                  }}
+                  title="Profilbild wählen"
+                  className="rounded-full hover:ring-2 hover:ring-indigo-400 transition cursor-pointer"
+                >
+                  <PlayerAvatar name={playerName} avatar={playerAvatar} size="sm" />
+                </button>
+                <span>
+                  <strong className="text-amber-300">Gast-Modus</strong> – melde dich an für private Cloud-Decks.
+                </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {showCardUploadBtn && (
-                  <button
-                    type="button"
-                    onClick={() => setUploadsOpen(true)}
-                    title="Karten-Artwork hochladen (Ordner, PNG, JPG, PDF)"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/50 bg-indigo-600/80 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer"
-                  >
-                    <Upload className="h-3.5 w-3.5" /> Karten-Upload
-                  </button>
-                )}
-                {!inLanMode && authToken && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmailDraft(authEmail);
-                      setEmailFeedback(null);
-                      setEmailModalOpen(true);
-                    }}
-                    title={
-                      authEmail
-                        ? `Reset-E-Mail: ${authEmail} (klicken zum Ändern)`
-                        : "E-Mail für Passwort-Reset hinterlegen"
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                      authEmail
-                        ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/40"
-                        : "border-amber-500/50 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50"
-                    }`}
-                  >
-                    <Mail className="h-3.5 w-3.5" />
-                    {authEmail ? "Reset-E-Mail ✓" : "Reset-E-Mail setzen"}
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -314,9 +422,9 @@ export function LobbyView({
                     if (next) playSound("uiClick");
                   }}
                   title={soundOn ? "Ton stummschalten" : "Ton einschalten"}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-800 p-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
                 >
-                  {soundOn ? <Volume2 className="h-3.5 w-3.5 text-sky-300" /> : <VolumeX className="h-3.5 w-3.5 text-slate-500" />}
+                  {soundOn ? <Volume2 className="h-4 w-4 text-sky-300" /> : <VolumeX className="h-4 w-4 text-slate-500" />}
                 </button>
                 <button
                   onClick={() => onOpenAuth("login")}
@@ -335,8 +443,8 @@ export function LobbyView({
           )}
         </div>
 
-        {/* Hero */}
-        <div className="text-center space-y-2">
+        {/* Hero (clean, without cluttered subtitle) */}
+        <div className="text-center space-y-2 py-1">
           <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-3.5 py-1 text-xs font-semibold text-indigo-300">
             <Sparkles className="h-3.5 w-3.5" /> Hybrid Rules Engine • Cloudflare Online Multiplayer
           </div>
@@ -346,10 +454,6 @@ export function LobbyView({
               Arena
             </span>
           </h1>
-          <p className="text-sm text-slate-400 max-w-xl mx-auto">
-            Alle {ALL_CARDS.length} Karten aus deinem Ruleset & Sheet – mit privaten Konten,
-            übersichtlichem Deckbuilder, LIFO-Reaktionskette und Online-Multiplayer.
-          </p>
         </div>
 
         {error && (
@@ -771,6 +875,220 @@ export function LobbyView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* CHANGE PASSWORD MODAL (logged in: old -> new) */}
+      {pwModalOpen && authToken && (
+        <div
+          onClick={() => setPwModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-base font-black text-white">🔑 Passwort ändern</h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  Gib dein aktuelles Passwort und danach dein neues Passwort (mind. 4 Zeichen) ein.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPwModalOpen(false)}
+                className="rounded-lg bg-slate-800 px-2 py-1 text-xs font-bold text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setPwFeedback(null);
+                if (pwNew.length < 4) {
+                  setPwFeedback("⚠️ Neues Passwort muss mindestens 4 Zeichen lang sein.");
+                  return;
+                }
+                if (pwNew !== pwConfirm) {
+                  setPwFeedback("⚠️ Die beiden neuen Passwörter stimmen nicht überein.");
+                  return;
+                }
+                setPwSaving(true);
+                try {
+                  const res = await apiChangePassword(authToken, pwOld, pwNew);
+                  if (!res.ok || !res.token) {
+                    setPwFeedback(`⚠️ ${res.error || "Passwort konnte nicht geändert werden."}`);
+                  } else {
+                    onTokenUpdated(res.token);
+                    setPwOld("");
+                    setPwNew("");
+                    setPwConfirm("");
+                    setPwFeedback("✅ Passwort erfolgreich geändert!");
+                  }
+                } catch {
+                  setPwFeedback("⚠️ Server nicht erreichbar.");
+                } finally {
+                  setPwSaving(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Aktuelles Passwort</label>
+                <input
+                  type="password"
+                  required
+                  value={pwOld}
+                  onChange={(e) => setPwOld(e.target.value)}
+                  placeholder="Altes Passwort / PIN"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Neues Passwort (mind. 4 Zeichen)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  maxLength={100}
+                  value={pwNew}
+                  onChange={(e) => setPwNew(e.target.value)}
+                  placeholder="Neues Passwort / PIN"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Neues Passwort wiederholen</label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  maxLength={100}
+                  value={pwConfirm}
+                  onChange={(e) => setPwConfirm(e.target.value)}
+                  placeholder="Neues Passwort bestätigen"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              {pwFeedback && (
+                <div className="rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-xs text-slate-200">
+                  {pwFeedback}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPwModalOpen(false)}
+                  className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-700 cursor-pointer"
+                >
+                  Schließen
+                </button>
+                <button
+                  type="submit"
+                  disabled={pwSaving}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+                >
+                  {pwSaving ? "Ändere..." : "Passwort ändern"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PLAYER AVATAR PICKER MODAL */}
+      {avatarModalOpen && (
+        <div
+          onClick={() => setAvatarModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <PlayerAvatar name={authUser || playerName} avatar={playerAvatar} size="lg" />
+                <div>
+                  <h3 className="text-base font-black text-white">🎭 Profilbild wählen</h3>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Wähle ein Icon oder lade ein eigenes Bild (PNG/JPG/WEBP) hoch.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAvatarModalOpen(false)}
+                className="rounded-lg bg-slate-800 px-2 py-1 text-xs font-bold text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2">
+              {AVATAR_PRESETS.map((p) => {
+                const selected = playerAvatar === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={avatarSaving}
+                    onClick={() => void saveSelectedAvatar(p.id)}
+                    className={`flex flex-col items-center gap-1 rounded-xl border p-2 transition cursor-pointer ${
+                      selected
+                        ? "border-indigo-400 bg-indigo-950/50 ring-2 ring-indigo-400/60"
+                        : "border-slate-800 bg-slate-950/70 hover:border-slate-600"
+                    }`}
+                  >
+                    <PlayerAvatar name={p.label} avatar={p.id} size="md" />
+                    <span className="text-[10px] font-semibold text-slate-300">{p.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
+              <label className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-500 cursor-pointer">
+                <Upload className="h-3.5 w-3.5" /> Eigenes Bild hochladen
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    try {
+                      const dataUrl = await resizeImageToAvatarDataUrl(file);
+                      await saveSelectedAvatar(dataUrl);
+                    } catch {
+                      setAvatarFeedback("⚠️ Bild konnte nicht verarbeitet werden.");
+                    }
+                  }}
+                />
+              </label>
+
+              {playerAvatar && (
+                <button
+                  type="button"
+                  disabled={avatarSaving}
+                  onClick={() => void saveSelectedAvatar("")}
+                  className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-700 cursor-pointer"
+                >
+                  Standard-Initiale
+                </button>
+              )}
+            </div>
+
+            {avatarFeedback && (
+              <div className="rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-xs text-slate-200">
+                {avatarFeedback}
+              </div>
+            )}
           </div>
         </div>
       )}

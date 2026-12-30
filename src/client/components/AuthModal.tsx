@@ -5,7 +5,7 @@ import { apiForgotPassword, apiLogin, apiRegister, apiResetPassword } from "../l
 
 interface AuthModalProps {
   initialMode?: "login" | "register";
-  onSuccess: (username: string, token: string, decks: DeckList[], email?: string) => void;
+  onSuccess: (username: string, token: string, decks: DeckList[], email?: string, avatar?: string) => void;
   onClose: () => void;
 }
 
@@ -45,7 +45,7 @@ export function AuthModal({ initialMode = "login", onSuccess, onClose }: AuthMod
             setBusy(false);
             return;
           }
-          onSuccess(res.username, res.token, res.decks, res.email);
+          onSuccess(res.username, res.token, res.decks, res.email, res.avatar);
           return;
         }
       }
@@ -59,7 +59,7 @@ export function AuthModal({ initialMode = "login", onSuccess, onClose }: AuthMod
         setBusy(false);
         return;
       }
-      onSuccess(res.username, res.token, res.decks, res.email);
+      onSuccess(res.username, res.token, res.decks, res.email, res.avatar);
     } catch {
       setError("Server nicht erreichbar.");
       setBusy(false);

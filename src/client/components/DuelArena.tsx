@@ -49,12 +49,14 @@ import {
   setSoundVolume,
 } from "../lib/sound";
 import { CardDetailPanel, CardTile } from "./CardVisual";
+import { PlayerAvatar } from "./PlayerAvatar";
 
 interface DuelArenaProps {
   view: ClientGameView;
   decks: DeckList[];
   activeDeck: DeckList;
   playerName: string;
+  playerAvatar?: string;
   lanStatus?: LanStatus | null;
   error: string | null;
   onAction: (action: GameAction, explicitSeat?: PlayerSeat) => void;
@@ -95,6 +97,7 @@ export function DuelArena({
   decks,
   activeDeck,
   playerName,
+  playerAvatar,
   lanStatus,
   error,
   onAction,
@@ -851,9 +854,12 @@ export function DuelArena({
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-xs text-slate-400">Spieler {seat + 1}</div>
-                      <div className="text-base font-bold text-white">{p.name}</div>
+                    <div className="flex items-center gap-2.5">
+                      <PlayerAvatar name={p.name} avatar={p.avatar} size="md" />
+                      <div>
+                        <div className="text-xs text-slate-400">Spieler {seat + 1}</div>
+                        <div className="text-base font-bold text-white">{p.name}</div>
+                      </div>
                     </div>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
@@ -885,6 +891,7 @@ export function DuelArena({
                                 type: "SET_DECK",
                                 deck: found,
                                 playerName: seat === mySeat ? playerName : p.name,
+                                avatar: seat === mySeat ? playerAvatar : p.avatar,
                               },
                               seat
                             );
@@ -1530,6 +1537,7 @@ export function DuelArena({
           <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-2.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
+                <PlayerAvatar name={opp.name} avatar={opp.avatar} size="xs" />
                 <span className="text-sm font-extrabold text-white">{opp.name}</span>
                 <div className="flex items-center gap-0.5">
                   {Array.from({ length: 6 }).map((_, i) => (
@@ -1911,6 +1919,7 @@ export function DuelArena({
             {/* My Stats + Hand */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
               <div className="flex items-center gap-2">
+                <PlayerAvatar name={me.name} avatar={me.avatar} size="xs" />
                 <span className="text-sm font-extrabold text-white">{me.name}</span>
                 <div className="flex items-center gap-0.5">
                   {Array.from({ length: 6 }).map((_, i) => (

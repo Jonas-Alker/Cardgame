@@ -74,6 +74,7 @@ function createEmptyPlayer(seat: PlayerSeat, name: string): PlayerState {
   return {
     seat,
     name,
+    avatar: "",
     connected: false,
     ready: false,
     deckName: "",
@@ -4103,6 +4104,7 @@ function applyActionCore(
       player.deckList = action.deck;
       player.deckName = action.deck.name;
       if (action.playerName?.trim()) player.name = action.playerName.trim().slice(0, 24);
+      if (typeof action.avatar === "string") player.avatar = action.avatar.slice(0, 95_000);
       addLog(state, seat, `${player.name} hat Deck "${action.deck.name}" geladen.`, "info");
       return { ok: true };
     }
@@ -7005,6 +7007,7 @@ export function getClientView(
     return {
       seat: p.seat,
       name: p.name,
+      avatar: p.avatar || "",
       connected: p.connected,
       ready: p.ready,
       // Hide opponent's deck name in online mode so you never leak deck archetype before start (#3!)

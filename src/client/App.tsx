@@ -26,9 +26,11 @@ import {
   getClientToken,
   loadActiveDeckId,
   loadDecks,
+  loadPlayerAvatar,
   loadPlayerName,
   saveActiveDeckId,
   saveDecks,
+  savePlayerAvatar,
   savePlayerName,
 } from "./lib/storage";
 
@@ -39,6 +41,7 @@ export function App() {
   const [decks, setDecks] = useState<DeckList[]>(() => loadDecks());
   const [activeDeckId, setActiveDeckId] = useState<string>(() => loadActiveDeckId(loadDecks()));
   const [playerName, setPlayerName] = useState<string>(() => loadPlayerName());
+  const [playerAvatar, setPlayerAvatar] = useState<string>(() => loadPlayerAvatar());
 
   // Private Account state
   const [authToken, setAuthToken] = useState<string | null>(() => loadAuthToken());
@@ -107,6 +110,10 @@ export function App() {
         if (res.ok && res.username && res.decks && res.decks.length > 0) {
           setAuthUser(res.username);
           setAuthEmail(res.email || "");
+          if (res.avatar !== undefined) {
+            setPlayerAvatar(res.avatar || "");
+            savePlayerAvatar(res.avatar || "");
+          }
           setPlayerName(res.username);
           setDecks(res.decks);
           saveDecks(res.decks);
@@ -187,11 +194,19 @@ export function App() {
     savePlayerName(name);
   }
 
-  function handleAuthSuccess(username: string, token: string, cloudDecks: DeckList[], email = "") {
+  function handleAuthSuccess(
+    username: string,
+    token: string,
+    cloudDecks: DeckList[],
+    email = "",
+    avatar = ""
+  ) {
     saveAuthToken(token);
     setAuthToken(token);
     setAuthUser(username);
     setAuthEmail(email);
+    setPlayerAvatar(avatar);
+    savePlayerAvatar(avatar);
     setPlayerName(username);
     savePlayerName(username);
     setDecks(cloudDecks);
@@ -200,6 +215,16 @@ export function App() {
     if (cloudDecks[0]) handleSelectDeck(cloudDecks[0].id);
     setSyncStatus("saved");
     setAuthModalMode(null);
+  }
+
+  function handleAvatarUpdated(nextAvatar: string) {
+    setPlayerAvatar(nextAvatar);
+    savePlayerAvatar(nextAvatar);
+  }
+
+  function handleTokenUpdated(nextToken: string) {
+    saveAuthToken(nextToken);
+    setAuthToken(nextToken);
   }
 
   async function handleLogout() {
@@ -247,6 +272,7 @@ export function App() {
                 type: "SET_DECK",
                 deck: activeDeck,
                 playerName: playerName || "Duellant",
+                avatar: playerAvatar,
               } satisfies GameAction,
             })
           );
@@ -434,6 +460,7 @@ export function App() {
           decks={decks}
           activeDeck={activeDeck}
           playerName={playerName}
+          playerAvatar={playerAvatar}
           lanStatus={lanStatus}
           error={error}
           onAction={sendAction}
@@ -447,6 +474,9 @@ export function App() {
           authToken={authToken}
           authEmail={authEmail}
           onAuthEmailUpdated={setAuthEmail}
+          playerAvatar={playerAvatar}
+          onAvatarUpdated={handleAvatarUpdated}
+          onTokenUpdated={handleTokenUpdated}
           playerName={playerName}
           onChangePlayerName={handleChangePlayerName}
           decks={decks}

@@ -89,7 +89,8 @@ export class UserAccount extends DurableObject<Env> {
         );
         CREATE TABLE IF NOT EXISTS account_meta (
           id INTEGER PRIMARY KEY CHECK (id = 1),
-          email TEXT NOT NULL DEFAULT ''
+          email TEXT NOT NULL DEFAULT '',
+          avatar TEXT NOT NULL DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS password_resets (
           code_hash TEXT PRIMARY KEY,
@@ -103,6 +104,11 @@ export class UserAccount extends DurableObject<Env> {
           updated_at INTEGER NOT NULL
         );
       `);
+      try {
+        this.ctx.storage.sql.exec("ALTER TABLE account_meta ADD COLUMN avatar TEXT NOT NULL DEFAULT ''");
+      } catch {
+        // Column already exists
+      }
     });
   }
 
@@ -137,18 +143,30 @@ export class UserAccount extends DurableObject<Env> {
     return rows[0]?.username_key ?? null;
   }
 
-  private getEmailInternal(): string {
+  private getMetaInternal(): { email: string; avatar: string } {
     const rows = this.ctx.storage.sql
-      .exec<{ email: string }>("SELECT email FROM account_meta WHERE id = 1")
+      .exec<{ email: string; avatar: string }>("SELECT email, avatar FROM account_meta WHERE id = 1")
       .toArray();
-    return rows[0]?.email ?? "";
+    return { email: rows[0]?.email ?? "", avatar: rows[0]?.avatar ?? "" };
+  }
+
+  private getEmailInternal(): string {
+    return this.getMetaInternal().email;
   }
 
   private setEmailInternal(email: string) {
     this.ctx.storage.sql.exec(
-      `INSERT INTO account_meta (id, email) VALUES (1, ?)
+      `INSERT INTO account_meta (id, email, avatar) VALUES (1, ?, '')
        ON CONFLICT(id) DO UPDATE SET email = excluded.email`,
       email
+    );
+  }
+
+  private setAvatarInternal(avatar: string) {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO account_meta (id, email, avatar) VALUES (1, '', ?)
+       ON CONFLICT(id) DO UPDATE SET avatar = excluded.avatar`,
+      avatar
     );
   }
 
@@ -208,7 +226,7 @@ export class UserAccount extends DurableObject<Env> {
     usernameKey: string,
     password: string,
     email = ""
-  ): Promise<{ ok: true; username: string; email: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
+  ): Promise<{ ok: true; username: string; email: string; avatar: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
     const existing = this.getAccountRow();
     if (existing) {
       return { ok: false, error: "Dieser Benutzername ist bereits vergeben." };
@@ -245,13 +263,13 @@ export class UserAccount extends DurableObject<Env> {
     }
 
     const token = await this.issueSession(usernameKey);
-    return { ok: true, username, email: cleanEmail, token, decks: this.listDecksInternal() };
+    return { ok: true, username, email: cleanEmail, avatar: "", token, decks: this.listDecksInternal() };
   }
 
   async login(
     usernameKey: string,
     password: string
-  ): Promise<{ ok: true; username: string; email: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
+  ): Promise<{ ok: true; username: string; email: string; avatar: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
     const acc = this.getAccountRow();
     if (!acc) {
       return { ok: false, error: "Benutzername oder Passwort/PIN falsch." };
@@ -263,17 +281,80 @@ export class UserAccount extends DurableObject<Env> {
     }
 
     const token = await this.issueSession(usernameKey);
-    return { ok: true, username: acc.username, email: this.getEmailInternal(), token, decks: this.listDecksInternal() };
+    const meta = this.getMetaInternal();
+    return {
+      ok: true,
+      username: acc.username,
+      email: meta.email,
+      avatar: meta.avatar,
+      token,
+      decks: this.listDecksInternal(),
+    };
   }
 
   async me(
     token: string
-  ): Promise<{ ok: true; username: string; email: string; decks: DeckList[] } | { ok: false; error: string }> {
+  ): Promise<{ ok: true; username: string; email: string; avatar: string; decks: DeckList[] } | { ok: false; error: string }> {
     const acc = this.getAccountRow();
     if (!acc || !(await this.verifyToken(token))) {
       return { ok: false, error: "Nicht angemeldet oder Sitzung abgelaufen." };
     }
-    return { ok: true, username: acc.username, email: this.getEmailInternal(), decks: this.listDecksInternal() };
+    const meta = this.getMetaInternal();
+    return {
+      ok: true,
+      username: acc.username,
+      email: meta.email,
+      avatar: meta.avatar,
+      decks: this.listDecksInternal(),
+    };
+  }
+
+  async setAvatar(
+    token: string,
+    avatar: string
+  ): Promise<{ ok: true; avatar: string } | { ok: false; error: string }> {
+    if (!(await this.verifyToken(token))) {
+      return { ok: false, error: "Nicht autorisiert." };
+    }
+    const trimmed = avatar.trim();
+    if (
+      trimmed !== "" &&
+      !trimmed.startsWith("preset:") &&
+      !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)
+    ) {
+      return { ok: false, error: "Ungültiges Profilbild-Format." };
+    }
+    if (trimmed.length > 95_000) {
+      return { ok: false, error: "Profilbild ist zu groß (max. ~70 KB nach Verkleinerung)." };
+    }
+    this.setAvatarInternal(trimmed);
+    return { ok: true, avatar: trimmed };
+  }
+
+  async changePassword(
+    token: string,
+    usernameKey: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
+    const acc = this.getAccountRow();
+    if (!acc || !(await this.verifyToken(token))) {
+      return { ok: false, error: "Nicht autorisiert oder Sitzung abgelaufen." };
+    }
+    const candidateHash = await hashPassword(currentPassword, acc.salt_hex);
+    if (!constantTimeEqual(fromHex(candidateHash), fromHex(acc.password_hash))) {
+      return { ok: false, error: "Aktuelles Passwort stimmt nicht." };
+    }
+    const saltHex = randomHex(16);
+    const passwordHash = await hashPassword(newPassword, saltHex);
+    this.ctx.storage.sql.exec(
+      "UPDATE account SET salt_hex = ?, password_hash = ? WHERE id = 1",
+      saltHex,
+      passwordHash
+    );
+    this.ctx.storage.sql.exec("DELETE FROM sessions");
+    const newToken = await this.issueSession(usernameKey);
+    return { ok: true, token: newToken };
   }
 
   async setEmail(
@@ -341,7 +422,7 @@ export class UserAccount extends DurableObject<Env> {
     usernameKey: string,
     code: string,
     newPassword: string
-  ): Promise<{ ok: true; username: string; email: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
+  ): Promise<{ ok: true; username: string; email: string; avatar: string; token: string; decks: DeckList[] } | { ok: false; error: string }> {
     const acc = this.getAccountRow();
     if (!acc) {
       return { ok: false, error: "Ungültiger Benutzername oder Code." };
@@ -385,10 +466,12 @@ export class UserAccount extends DurableObject<Env> {
     this.ctx.storage.sql.exec("DELETE FROM sessions");
 
     const token = await this.issueSession(usernameKey);
+    const meta = this.getMetaInternal();
     return {
       ok: true,
       username: acc.username,
-      email: this.getEmailInternal(),
+      email: meta.email,
+      avatar: meta.avatar,
       token,
       decks: this.listDecksInternal(),
     };

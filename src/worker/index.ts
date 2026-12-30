@@ -379,6 +379,40 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/auth/avatar" && request.method === "POST") {
+      const auth = extractBearerToken(request);
+      if (!auth) return jsonCors({ ok: false, error: "Bitte zuerst anmelden." }, 401);
+      try {
+        const body = (await request.json()) as { avatar?: string };
+        const stub = env.USER_ACCOUNT.getByName(auth.usernameKey);
+        const result = await stub.setAvatar(auth.token, String(body.avatar || ""));
+        return jsonCors(result, result.ok ? 200 : 400);
+      } catch {
+        return jsonCors({ ok: false, error: "Ungültiges Profilbild." }, 400);
+      }
+    }
+
+    if (url.pathname === "/api/auth/change-password" && request.method === "POST") {
+      const auth = extractBearerToken(request);
+      if (!auth) return jsonCors({ ok: false, error: "Bitte zuerst anmelden." }, 401);
+      try {
+        const body = (await request.json()) as { currentPassword?: string; newPassword?: string };
+        const currentPassword = String(body.currentPassword || "");
+        const newPassword = String(body.newPassword || "");
+        if (!currentPassword) {
+          return jsonCors({ ok: false, error: "Bitte aktuelles Passwort eingeben." }, 400);
+        }
+        if (newPassword.length < 4 || newPassword.length > 100) {
+          return jsonCors({ ok: false, error: "Neues Passwort/PIN muss mindestens 4 Zeichen lang sein." }, 400);
+        }
+        const stub = env.USER_ACCOUNT.getByName(auth.usernameKey);
+        const result = await stub.changePassword(auth.token, auth.usernameKey, currentPassword, newPassword);
+        return jsonCors(result, result.ok ? 200 : 400);
+      } catch {
+        return jsonCors({ ok: false, error: "Ungültige Anfrage." }, 400);
+      }
+    }
+
     if (url.pathname === "/api/auth/forgot-password" && request.method === "POST") {
       try {
         const body = (await request.json()) as { username?: string; identifier?: string };
