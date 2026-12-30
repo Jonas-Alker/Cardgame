@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.7",
+    title: "Tutorial-Battle-Fix: Chelsea/Meer Unangreifbar & Wendys Heilmagie",
+    tag: "Bugfix",
+    changes: [
+      "Tutorial-Battle-Coach berücksichtigt jetzt automatisch „Unangreifbar“ (z. B. Chelsea + Meer via Gaea Foundation) und „greift gegenüberliegenden Charakter an“ (z. B. Wendys Tenryu no Hoko), sodass kein Deadlock mehr entstehen kann.",
+      "Wendy nutzt im Tutorial-Kampf jetzt gezielt „Heilmagie (30/E)“ auf Noelle, um ihre Vergiftung zu entfernen & HP zu heilen, während Noelle dank Valkyrie Dress + Meer (Unaufhaltbar) Chelsea durchbricht und Kisame Sekkes Schild bricht.",
+    ],
+  },
+  {
     version: "0.6.6",
     title: "Tutorial-Move-, Fähigkeits- & Kampf-Sperren vervollständigt",
     tag: "Bugfix",

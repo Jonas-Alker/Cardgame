@@ -892,43 +892,195 @@ export function getTutorialCoach(
 
   // ==================== BATTLE PHASE GUIDANCE (ROUNDS 2 & 3) ====================
   if (view.phase === "BATTLE" && view.activeSeat === 0 && view.turnNumber <= 6) {
-    const unmovedZone = myChars.findIndex(
-      (c) =>
-        c !== null &&
-        !c.movedThisTurn &&
-        !c.statuses.includes("Schlaf") &&
-        !c.statuses.includes("Vereisung") &&
-        !c.statuses.includes("Gesperrt")
-    );
-    const enemyChelseaZone = opp.characters.findIndex((c) => c !== null && c.cardId === "char-chelsea");
-    const firstEnemyZone = opp.characters.findIndex((c) => c !== null);
-    const recommendedTarget = enemyChelseaZone !== -1 ? enemyChelseaZone : firstEnemyZone;
     const isRound2 = view.turnNumber <= 4;
+    const meerOnBoard =
+      me.items.some((it) => it && getCard(it.cardId).name === "Meer") ||
+      opp.items.some((it) => it && getCard(it.cardId).name === "Meer");
 
-    if (unmovedZone !== -1) {
-      const attacker = myChars[unmovedZone]!;
+    const isEnemyUntargetableFor = (
+      attacker: NonNullable<(typeof myChars)[number]>,
+      enemy: NonNullable<(typeof opp.characters)[number]>
+    ): boolean => {
+      const atkCard = getCard(attacker.cardId);
+      const atkUnstoppable =
+        attacker.statuses.includes("Unaufhaltbar") ||
+        (atkCard.name === "Noelle" &&
+          meerOnBoard &&
+          attacker.timedEffects.some((e) => e.kind === "VALKYRIE_DRESS")) ||
+        (atkCard.name === "Kisame" &&
+          meerOnBoard &&
+          attacker.equips.some((e) => getCard(e.cardId).name === "Samehada"));
+      if (atkUnstoppable) return false;
+      if (enemy.statuses.includes("Unangreifbar") || enemy.statuses.includes("Unberührt")) return true;
+      const eCard = getCard(enemy.cardId);
+      if (meerOnBoard && (eCard.name === "Juvia" || eCard.name === "Chelsea")) return true;
+      return false;
+    };
+
+    type BattlePlan = {
+      charZone: number;
+      moveIndex: number;
+      moveName: string;
+      targetSeat: PlayerSeat | "DIRECT";
+      targetZone: number;
+      isHeal?: boolean;
+      isUnstoppableShowcase?: boolean;
+    };
+
+    const pickPlanForZone = (cz: number): BattlePlan | null => {
+      const ch = myChars[cz];
+      if (
+        !ch ||
+        ch.movedThisTurn ||
+        ch.statuses.includes("Schlaf") ||
+        ch.statuses.includes("Vereisung") ||
+        ch.statuses.includes("Gesperrt")
+      ) {
+        return null;
+      }
+      const moves = getCharacterMoves(ch);
+      const card = getCard(ch.cardId);
+
+      // Wendy: if an ally (e.g. Noelle) is poisoned or damaged, showcase Move 2 "Heilmagie (30/E)"!
+      if (card.name === "Wendy") {
+        const healIdx = moves.findIndex(
+          (m, i) => m.name.toLowerCase().includes("heil") && !ch.lockedMoveIndices.includes(i)
+        );
+        const injuredAlly = myChars.findIndex(
+          (ally) => ally !== null && (ally.statuses.includes("Vergiftung") || ally.currentHp < ally.maxHp)
+        );
+        if (healIdx !== -1 && injuredAlly !== -1) {
+          return {
+            charZone: cz,
+            moveIndex: healIdx,
+            moveName: moves[healIdx].name,
+            targetSeat: 0,
+            targetZone: injuredAlly,
+            isHeal: true,
+          };
+        }
+      }
+
+      // Otherwise pick the first attack move that actually has a legal target!
+      for (let mi = 0; mi < moves.length; mi++) {
+        const m = moves[mi];
+        if (!m.isAttack || ch.lockedMoveIndices.includes(mi)) continue;
+
+        const hasAnyOpp = opp.characters.some(Boolean);
+        if (!hasAnyOpp) {
+          if (!ch.cannotDirectAttack) {
+            return {
+              charZone: cz,
+              moveIndex: mi,
+              moveName: m.name,
+              targetSeat: "DIRECT",
+              targetZone: -1,
+            };
+          }
+          continue;
+        }
+
+        const atkUnstoppable =
+          ch.statuses.includes("Unaufhaltbar") ||
+          m.unstoppable ||
+          (card.name === "Noelle" && meerOnBoard && ch.timedEffects.some((e) => e.kind === "VALKYRIE_DRESS"));
+
+        // Find all legally attackable enemy zones
+        const legalEnemyZones: number[] = [];
+        for (let ez = 0; ez < opp.characters.length; ez++) {
+          const enemy = opp.characters[ez];
+          if (!enemy) continue;
+          if (m.hitsOpposite && !atkUnstoppable && ez !== cz) continue;
+          if (isEnemyUntargetableFor(ch, enemy)) continue;
+          legalEnemyZones.push(ez);
+        }
+
+        if (legalEnemyZones.length > 0) {
+          // Prefer Chelsea (for Noelle unstoppable showcase!) or lowest HP enemy
+          const chelseaZ = legalEnemyZones.find((ez) => opp.characters[ez]?.cardId === "char-chelsea");
+          const chosenZ = chelseaZ !== undefined ? chelseaZ : legalEnemyZones[0];
+          const chosenEnemy = opp.characters[chosenZ]!;
+          return {
+            charZone: cz,
+            moveIndex: mi,
+            moveName: m.name,
+            targetSeat: 1,
+            targetZone: chosenZ,
+            isUnstoppableShowcase:
+              meerOnBoard && getCard(chosenEnemy.cardId).name === "Chelsea" && atkUnstoppable,
+          };
+        }
+      }
+
+      // Fallback: if Wendy has no opposite enemy to hit with Tenryu no Hoko, let her heal herself/ally so she can still act
+      if (card.name === "Wendy") {
+        const healIdx = moves.findIndex(
+          (m, i) => m.name.toLowerCase().includes("heil") && !ch.lockedMoveIndices.includes(i)
+        );
+        if (healIdx !== -1) {
+          return {
+            charZone: cz,
+            moveIndex: healIdx,
+            moveName: moves[healIdx].name,
+            targetSeat: 0,
+            targetZone: cz,
+            isHeal: true,
+          };
+        }
+      }
+
+      return null;
+    };
+
+    let plan: BattlePlan | null = null;
+    for (let cz = 0; cz < myChars.length; cz++) {
+      const candidate = pickPlanForZone(cz);
+      if (candidate) {
+        plan = candidate;
+        break;
+      }
+    }
+
+    if (plan) {
+      const attacker = myChars[plan.charZone]!;
       const attackerName = getCard(attacker.cardId).name;
       const isSelected =
-        ui.selectedBoardChar?.seat === 0 && ui.selectedBoardChar?.zone === unmovedZone;
+        ui.selectedBoardChar?.seat === 0 && ui.selectedBoardChar?.zone === plan.charZone;
 
-      // Substep C: Move chosen -> pick target (or Direct Attack!)
+      // Substep C: Move chosen -> pick target (enemy, ally heal, or Direct Attack!)
       if (ui.pendingKind === "USE_MOVE") {
-        if (recommendedTarget !== -1) {
-          const targetName = getCard(opp.characters[recommendedTarget]!.cardId).name;
+        if (plan.isHeal) {
+          const allyName = myChars[plan.targetZone] ? getCard(myChars[plan.targetZone]!.cardId).name : "deinen Charakter";
+          return {
+            step: isRound2 ? 10 : 12,
+            totalSteps,
+            roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+            badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Heilung & Reinigen`,
+            title: `Heile ${allyName} mit Heilmagie (30/E)!`,
+            body: "„30/E“ bedeutet: heilt 30 HP UND entfernt negative Effekte (wie Vergiftung)! So machst du Noelle sofort wieder topfit.",
+            task: `Klicke unten auf deine markierte „${allyName}“ (Zone ${plan.targetZone + 1})!`,
+            highlight: { myCharZone: plan.targetZone, pointerLabel: "💚 Hier heilen!" },
+          };
+        }
+
+        if (plan.targetSeat === 1 && opp.characters[plan.targetZone]) {
+          const targetName = getCard(opp.characters[plan.targetZone]!.cardId).name;
           return {
             step: isRound2 ? 10 : 12,
             totalSteps,
             roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
             badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Ziel wählen`,
             title: `Greife ${targetName} an!`,
-            body:
-              targetName === "Chelsea"
-                ? "Sinken die HP eines gegnerischen Charakters auf 0, wird er zerstört – und der Gegner verliert sofort 1 Lebenspunkt (❤️ LP)!"
-                : "Ein Treffer auf einen Charakter mit 🛡️ Schild bricht zuerst den Schild; danach gehen die HP runter!",
+            body: plan.isUnstoppableShowcase
+              ? "Profi-Regel: Chelsea kopiert dein „Meer“ (Gaea Foundation) und ist dadurch Unangreifbar – aber Noelle ist dank Valkyrie Dress + Meer UNAUFHALTBAR und durchbricht das!"
+              : targetName === "Sekke"
+                ? "Normalerweise darfst du aus jeder Zone jeden gegnerischen Slot angreifen! Ein Treffer auf Sekke bricht zuerst seinen 🛡️ Schild."
+                : "Sinken die HP eines gegnerischen Charakters auf 0, wird er zerstört – und der Gegner verliert sofort 1 Lebenspunkt (❤️ LP)!",
             task: `Klicke oben auf den markierten Gegner „${targetName}“!`,
-            highlight: { oppCharZone: recommendedTarget, pointerLabel: "🎯 Angreifen!" },
+            highlight: { oppCharZone: plan.targetZone, pointerLabel: "🎯 Angreifen!" },
           };
         }
+
         return {
           step: isRound2 ? 10 : 12,
           totalSteps,
@@ -943,52 +1095,47 @@ export function getTutorialCoach(
 
       // Substep B: Character selected -> click the highlighted Move in right sidebar!
       if (isSelected) {
-        const attackerMoves = getCharacterMoves(attacker);
-        const preferredAtkIdx = attackerMoves.findIndex(
-          (m, i) => m.isAttack && !attacker.lockedMoveIndices.includes(i)
-        );
-        const preferredMoveIdx = preferredAtkIdx !== -1 ? preferredAtkIdx : 0;
-        const preferredMoveName = attackerMoves[preferredMoveIdx]?.name ?? "Move";
-        const isWendyPoisoned = attacker.cardId === "char-wendy" && attacker.statuses.includes("Vergiftung");
         return {
           step: isRound2 ? 10 : 12,
           totalSteps,
           roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
           badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Move wählen`,
-          title: `Wähle „${preferredMoveName}“ für ${attackerName}`,
-          body: isWendyPoisoned
-            ? "Mit „Tenryu no Hoko“ macht Wendy 30 DMG + Flächenschaden 1 auf Nachbar-Charaktere! (In freien Spielen könntest du stattdessen auch ihre Heilmagie nutzen.)"
-            : "Jeder deiner Charaktere darf in der Battle-Phase genau 1 Move einsetzen.",
-          task: `Klicke rechts in der Sidebar auf den gold markierten Move „${preferredMoveName}“!`,
+          title: `Wähle „${plan.moveName}“ für ${attackerName}`,
+          body: plan.isHeal
+            ? "Noelle wurde vergiftet (und Chelsea ist wegen Meer unangreifbar für Wendy). Nutze Wendys „Heilmagie (30/E)“, um Noelle zu heilen & die Vergiftung zu entfernen!"
+            : "Jeder deiner Charaktere darf in der Battle-Phase genau 1 Move einsetzen. (Nur Moves mit „greift gegenüberliegenden Charakter an“ sind an den direkten Gegenüber-Slot gebunden!)",
+          task: `Klicke rechts in der Sidebar auf den gold markierten Move „${plan.moveName}“!`,
           highlight: {
             button: "move_btn",
-            preferredMoveIndex: preferredMoveIdx,
+            preferredMoveIndex: plan.moveIndex,
             pointerLabel: "👆 Move wählen!",
           },
         };
       }
 
-      // Substep A: Click unmoved character on board!
+      // Substep A: Click character on board!
       return {
         step: isRound2 ? 10 : 12,
         totalSteps,
         roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
         badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Kampf`,
-        title: `Angriff mit ${attackerName}!`,
-        body: "Alle grün umrandeten Charaktere auf deinem Feld können in dieser Battle-Phase noch 1 Move ausführen.",
-        task: `Klicke auf „${attackerName}“ (Zone ${unmovedZone + 1}), um rechts seine Moves auszuwählen.`,
-        highlight: { myCharZone: unmovedZone, pointerLabel: "👆 Klicken!" },
+        title: plan.isHeal ? `Heilung mit ${attackerName}!` : `Angriff mit ${attackerName}!`,
+        body: plan.isHeal
+          ? "Wendy kann mit „Heilmagie (30/E)“ verletzte oder vergiftete Verbündete wieder heilen."
+          : "Alle grün umrandeten Charaktere auf deinem Feld können in dieser Battle-Phase noch 1 Move ausführen.",
+        task: `Klicke auf „${attackerName}“ (Zone ${plan.charZone + 1}), um rechts seine Moves auszuwählen.`,
+        highlight: { myCharZone: plan.charZone, pointerLabel: "👆 Klicken!" },
       };
     }
 
-    // All moves done -> End Battle Phase
+    // All legal moves done -> End Battle Phase
     return {
       step: isRound2 ? 10 : 12,
       totalSteps,
       roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
       badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Battle beenden`,
-      title: "Alle Angriffe ausgeführt!",
-      body: "Alle deine Charaktere haben in dieser Runde gehandelt. Beende jetzt die Battle-Phase, um an Sensei Bot zu übergeben.",
+      title: "Alle Moves dieser Battle-Phase ausgeführt!",
+      body: "Alle möglichen Moves sind erledigt. Beende jetzt die Battle-Phase, um an Sensei Bot zu übergeben.",
       task: "Klicke rechts auf „Battle beenden → End-Phase“.",
       highlight: { button: "phase_end", pointerLabel: "👆 Zug beenden" },
     };

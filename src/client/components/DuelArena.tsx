@@ -755,6 +755,15 @@ export function DuelArena({
         flashHint("Greife im Tutorial bitte den gold markierten Gegner an!");
         return;
       }
+      if (
+        tutorialGuided &&
+        th?.oppCharZone === undefined &&
+        th?.myCharZone !== undefined &&
+        (seat !== mySeat || zone !== th.myCharZone)
+      ) {
+        flashHint(`Wähle im Tutorial bitte deinen gold markierten Charakter auf Zone ${th.myCharZone + 1}!`);
+        return;
+      }
       onAction({
         type: "USE_MOVE",
         charZone: pending.charZone,

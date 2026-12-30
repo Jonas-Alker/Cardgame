@@ -166,7 +166,81 @@ describe("Deep 3-Round Interactive Tutorial Duel & Sensei Bot", () => {
     expect(applyTutorialPlayerAction(state, 0, { type: "ACTIVATE_ABILITY", charZone: 0 }).ok).toBe(true);
     drainBotAndResolveChain(state);
 
-    // Step 9b: Coach now highlights Kisame!
+    // Step 9b: Coach now highlights Kisame -> Summon Kisame -> Enter Battle!
     expect(getTutorialCoach(getClientView(state, 0)).highlight?.handCardId).toBe("char-kisame");
+    const kisame = state.players[0].handM.find((c) => c.cardId === "char-kisame")!;
+    expect(
+      applyTutorialPlayerAction(state, 0, {
+        type: "SUMMON_CHARACTER",
+        instanceId: kisame.instanceId,
+        zoneIndex: 2,
+        useFreeSummon: true,
+      }).ok
+    ).toBe(true);
+    drainBotAndResolveChain(state);
+
+    expect(getTutorialCoach(getClientView(state, 0)).highlight?.button).toBe("phase_battle");
+    expect(applyTutorialPlayerAction(state, 0, { type: "ADVANCE_PHASE", targetPhase: "BATTLE" }).ok).toBe(true);
+    drainBotAndResolveChain(state);
+
+    // Round 2 Battle: Noelle (unstoppable!) -> Chelsea, Wendy -> Heilmagie on Noelle, Kisame -> Sekke!
+    // 1. Noelle attacks Chelsea
+    const noelleStep = getTutorialCoach(getClientView(state, 0), {
+      selectedBoardChar: { seat: 0, zone: 0 },
+      pendingKind: "USE_MOVE",
+    });
+    expect(noelleStep.highlight?.oppCharZone).toBe(1); // Chelsea
+    expect(
+      applyTutorialPlayerAction(state, 0, {
+        type: "USE_MOVE",
+        charZone: 0,
+        moveIndex: 0,
+        targetSeat: 1,
+        targetZone: 1,
+      }).ok
+    ).toBe(true);
+    drainBotAndResolveChain(state);
+
+    // 2. Wendy heals poisoned Noelle with Heilmagie (moveIndex 1) instead of deadlocking on untargetable Chelsea!
+    const wendyMoveStep = getTutorialCoach(getClientView(state, 0), {
+      selectedBoardChar: { seat: 0, zone: 1 },
+    });
+    expect(wendyMoveStep.highlight?.button).toBe("move_btn");
+    expect(wendyMoveStep.highlight?.preferredMoveIndex).toBe(1); // Heilmagie
+    expect(
+      applyTutorialPlayerAction(state, 0, {
+        type: "USE_MOVE",
+        charZone: 1,
+        moveIndex: 1,
+        targetSeat: 0,
+        targetZone: 0,
+      }).ok
+    ).toBe(true);
+    drainBotAndResolveChain(state);
+    expect(state.players[0].characters[0]!.statuses).not.toContain("Vergiftung");
+
+    // 3. Kisame attacks Sekke with Move 1 (Hieb) -> breaks Sekke's shield!
+    const kisameMoveStep = getTutorialCoach(getClientView(state, 0), {
+      selectedBoardChar: { seat: 0, zone: 2 },
+    });
+    expect(kisameMoveStep.highlight?.preferredMoveIndex).toBe(1); // Hieb
+    const kisameTargetStep = getTutorialCoach(getClientView(state, 0), {
+      selectedBoardChar: { seat: 0, zone: 2 },
+      pendingKind: "USE_MOVE",
+    });
+    expect(kisameTargetStep.highlight?.oppCharZone).toBe(0); // Sekke (NOT untargetable Chelsea!)
+    expect(
+      applyTutorialPlayerAction(state, 0, {
+        type: "USE_MOVE",
+        charZone: 2,
+        moveIndex: 1,
+        targetSeat: 1,
+        targetZone: 0,
+      }).ok
+    ).toBe(true);
+    drainBotAndResolveChain(state);
+
+    // All moves done -> Battle End highlighted!
+    expect(getTutorialCoach(getClientView(state, 0)).highlight?.button).toBe("phase_end");
   });
 });
