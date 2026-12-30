@@ -941,22 +941,28 @@ export function getTutorialCoach(
         };
       }
 
-      // Substep B: Character selected -> click a Move in right sidebar!
+      // Substep B: Character selected -> click the highlighted Move in right sidebar!
       if (isSelected) {
+        const attackerMoves = getCharacterMoves(attacker);
+        const preferredAtkIdx = attackerMoves.findIndex(
+          (m, i) => m.isAttack && !attacker.lockedMoveIndices.includes(i)
+        );
+        const preferredMoveIdx = preferredAtkIdx !== -1 ? preferredAtkIdx : 0;
+        const preferredMoveName = attackerMoves[preferredMoveIdx]?.name ?? "Move";
         const isWendyPoisoned = attacker.cardId === "char-wendy" && attacker.statuses.includes("Vergiftung");
         return {
           step: isRound2 ? 10 : 12,
           totalSteps,
           roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
           badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Move wählen`,
-          title: `Wähle einen Move für ${attackerName}`,
+          title: `Wähle „${preferredMoveName}“ für ${attackerName}`,
           body: isWendyPoisoned
-            ? "Wendy ist vergiftet! Mit „Tenryu no Hoko“ macht sie 30 DMG + Flächenschaden 1 – oder mit „Heilmagie (30/E)“ heilst du 30 HP & entfernst Effekte!"
+            ? "Mit „Tenryu no Hoko“ macht Wendy 30 DMG + Flächenschaden 1 auf Nachbar-Charaktere! (In freien Spielen könntest du stattdessen auch ihre Heilmagie nutzen.)"
             : "Jeder deiner Charaktere darf in der Battle-Phase genau 1 Move einsetzen.",
-          task: `Klicke rechts in der Sidebar auf den markierten Move von ${attackerName}!`,
+          task: `Klicke rechts in der Sidebar auf den gold markierten Move „${preferredMoveName}“!`,
           highlight: {
             button: "move_btn",
-            preferredMoveIndex: 0,
+            preferredMoveIndex: preferredMoveIdx,
             pointerLabel: "👆 Move wählen!",
           },
         };

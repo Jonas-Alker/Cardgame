@@ -781,6 +781,11 @@ export function DuelArena({
 
     // Normal inspect / select
     if (char) {
+      if (tutorialGuided && th?.myCharZone !== undefined && seat === mySeat && zone !== th.myCharZone) {
+        setInspectedCardId(char.cardId);
+        flashHint(`Im Tutorial ist jetzt zuerst Zone ${th.myCharZone + 1} dran!`);
+        return;
+      }
       setSelectedBoardChar({ seat, zone });
       setInspectedCardId(char.cardId);
       setNoteInput(char.notes);
@@ -2401,6 +2406,7 @@ export function DuelArena({
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     disabled={
+                      tutorialGuided ||
                       me.freeSummonUsed ||
                       (![summonCardDef.attribute, ...summonCardDef.secondaryAttributes].some((a) =>
                         me.chosenAttributes.includes(a)
@@ -2420,8 +2426,9 @@ export function DuelArena({
                     ✨ Gratisbeschwörung
                   </button>
                   <button
+                    disabled={tutorialGuided}
                     onClick={() => setPending({ ...pending, useFreeSummon: false })}
-                    className={`rounded-lg px-2 py-1.5 text-[11px] font-bold border cursor-pointer ${
+                    className={`rounded-lg px-2 py-1.5 text-[11px] font-bold border cursor-pointer disabled:opacity-35 ${
                       !pending.useFreeSummon
                         ? "bg-amber-600 border-amber-400 text-white"
                         : "bg-slate-900 border-slate-700 text-slate-300"
@@ -2779,8 +2786,14 @@ export function DuelArena({
 
                   {isMyTurn && hasPriority && view.chain.length === 0 && view.phase === "BATTLE" && (
                     <button
+                      disabled={tutorialGuided && th?.button !== "phase_end"}
+                      title={
+                        tutorialGuided && th?.button !== "phase_end"
+                          ? "Führe zuerst noch die markierten Angriffe aus"
+                          : undefined
+                      }
                       onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "END" })}
-                      className={`w-full rounded-xl bg-indigo-600 py-2 text-xs font-extrabold text-white hover:bg-indigo-500 cursor-pointer ${
+                      className={`w-full rounded-xl bg-indigo-600 py-2 text-xs font-extrabold text-white hover:bg-indigo-500 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
                         th?.button === "phase_end" ? glowBtn : ""
                       }`}
                     >
@@ -2922,11 +2935,16 @@ export function DuelArena({
                               const isLeorioAutoFaust =
                                 selCard?.name === "Leorio" && m.name === "Faust" && selectedCharObj.counters >= 1;
                               const isSelfMove = SELF_TARGET_MOVES.has(m.name) || isLeorioAutoFaust;
+                              const lockedByTutMove =
+                                tutorialGuided &&
+                                th?.button === "move_btn" &&
+                                idx !== (th.preferredMoveIndex ?? 0);
                               return (
                                 <button
                                   key={idx}
-                                  disabled={locked}
+                                  disabled={locked || lockedByTutMove}
                                   onClick={() => {
+                                    if (lockedByTutMove) return;
                                     if (isSelfMove) {
                                       onAction({
                                         type: "USE_MOVE",
@@ -2943,7 +2961,7 @@ export function DuelArena({
                                       });
                                     }
                                   }}
-                                  className={`w-full rounded-lg bg-rose-600/90 px-3 py-1.5 text-left font-bold text-white hover:bg-rose-500 disabled:opacity-40 cursor-pointer ${
+                                  className={`w-full rounded-lg bg-rose-600/90 px-3 py-1.5 text-left font-bold text-white hover:bg-rose-500 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
                                     th?.button === "move_btn" && idx === (th.preferredMoveIndex ?? 0) ? glowBtn : ""
                                   }`}
                                 >
@@ -2963,13 +2981,14 @@ export function DuelArena({
 
                         {canShowActiveAbilityBtn && (
                           <button
+                            disabled={tutorialGuided && th?.button !== "ability_btn"}
                             onClick={() =>
                               onAction({
                                 type: "ACTIVATE_ABILITY",
                                 charZone: selectedBoardChar.zone,
                               })
                             }
-                            className={`w-full rounded-lg bg-violet-600 px-3 py-1.5 font-bold text-white hover:bg-violet-500 cursor-pointer ${
+                            className={`w-full rounded-lg bg-violet-600 px-3 py-1.5 font-bold text-white hover:bg-violet-500 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
                               th?.button === "ability_btn" ? glowBtn : ""
                             }`}
                           >

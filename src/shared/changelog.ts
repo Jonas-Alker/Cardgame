@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.6",
+    title: "Tutorial-Move-, Fähigkeits- & Kampf-Sperren vervollständigt",
+    tag: "Bugfix",
+    changes: [
+      "Im Tutorial sind jetzt auch alle nicht vorgesehenen Moves, vorzeitigen Fähigkeiten, falschen Feld-Charaktere, Gratis/HP-Schalter sowie vorzeitiges „Battle beenden“ sauber gesperrt.",
+      "Tutorial wählt bei Kisame automatisch seinen Angriffs-Move („Hieb“) als hervorgehobenen Move aus.",
+    ],
+  },
+  {
     version: "0.6.5",
     title: "Tutorial-Zonen-Sperre für Charakter-, Item- & Kampf-Ziele",
     tag: "Bugfix",
