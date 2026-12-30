@@ -616,8 +616,19 @@ export function getTutorialCoach(
     };
   }
 
-  // Interactive Choice Modal (e.g. Samehada Equip target, Das Herz der Karten, etc.)
+  // Interactive Choice Modal (e.g. Redirect Equip target, Das Herz der Karten, etc.)
   if (view.pendingChoice && view.pendingChoice.seat === 0) {
+    if (view.pendingChoice.allowTextInput) {
+      return {
+        step: 11,
+        totalSteps,
+        roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+        badge: "Wunsch-Karte nennen",
+        title: `Karte nennen: ${view.pendingChoice.title}`,
+        body: "Bei „Das Herz der Karten“ tippst du den exakten Namen einer Karte aus deinem Deck ein und ziehst sie direkt auf die Hand!",
+        task: "Tippe z. B. „Zeitsprung“ oder „Natsu“ ein (oder wähle aus der Vorschlagsliste) und klicke auf „✓ Karte nennen & ziehen“.",
+      };
+    }
     const isEquipNoelle = view.pendingChoice.options.some((o) => o.label.includes("Noelle"));
     return {
       step: view.turnNumber === 1 ? 7 : 11,

@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.3",
+    title: "Strenge Tutorial-Führung & Deck/Friedhof-Schutz",
+    tag: "Bugfix",
+    changes: [
+      "Während der geführten Tutorial-Schritte (Runde 1–3) sind nicht vorgesehene Aktionen (z. B. Mulligan, falsche Attribute, falsche Handkarten, vorzeitiger Phasenwechsel) jetzt gesperrt – man kann die geskriptete Starthand & Reihenfolge nicht mehr versehentlich kaputtmachen.",
+      "Die manuellen „Hand / Feld / Mill“-Buttons im Decks- & Friedhof-Tab sind im normalen Spiel und Tutorial jetzt ausgeblendet (reine Ansicht) und nur noch bei bewusst aktivierten 🛠️ Hybrid-Tools sichtbar.",
+    ],
+  },
+  {
     version: "0.6.2",
     title: "Tiefes 3-Runden-Tutorial mit Spielfeld-Intro & Live-Highlights",
     tag: "Feature",

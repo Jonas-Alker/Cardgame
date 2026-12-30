@@ -135,6 +135,7 @@ export function DuelArena({
       })
     : null;
   const th = tutorialMode && !showTutorialIntro ? tutorialCoach?.highlight : undefined;
+  const tutorialGuided = tutorialMode && !showTutorialIntro && !!tutorialCoach && !tutorialCoach.completed;
   const glowBtn = "ring-2 ring-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.65)] animate-pulse";
   const glowZone = "border-amber-300 bg-amber-500/20 ring-2 ring-amber-300 shadow-[0_0_18px_rgba(251,191,36,0.55)]";
   const [noteInput, setNoteInput] = useState("");
@@ -367,6 +368,28 @@ export function DuelArena({
 
   function checkCanPlayHandCard(inst: CardInstance): { ok: boolean; reason?: string } {
     const card = getCard(inst.cardId);
+    if (tutorialGuided && th) {
+      if (th.handCardId && inst.cardId !== th.handCardId) {
+        return {
+          ok: false,
+          reason: `Im Tutorial spielen wir jetzt zuerst „${getCard(th.handCardId).name}“ (gold markiert)!`,
+        };
+      }
+      if (
+        !th.handCardId &&
+        (th.button === "ability_btn" ||
+          th.button === "phase_battle" ||
+          th.button === "phase_end" ||
+          th.button === "pass_priority" ||
+          th.button === "draw_pile" ||
+          (view.phase === "MAIN" && th.myCharZone !== undefined))
+      ) {
+        return {
+          ok: false,
+          reason: `Folge im Tutorial zuerst dem gold markierten Schritt!`,
+        };
+      }
+    }
     if (view.phase === "DRAW") {
       if (!view.drawStepCompleted) {
         return {
@@ -1134,7 +1157,7 @@ export function DuelArena({
           >
             <BookOpen className="h-3.5 w-3.5" /> Regeln
           </button>
-          {!isSpectator && (
+          {!isSpectator && !tutorialMode && (
             <button
               onClick={() => setShowSandboxBar((v) => !v)}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold border cursor-pointer ${
@@ -1457,8 +1480,10 @@ export function DuelArena({
                         {th?.button === "mulligan_keep" ? "👆 ✓ Hand behalten" : "✓ Hand behalten"}
                       </button>
                       <button
+                        disabled={tutorialGuided}
+                        title={tutorialGuided ? "Im Tutorial behalten wir die vorbereitete Starthand!" : undefined}
                         onClick={() => onAction({ type: "MULLIGAN", keep: false })}
-                        className="rounded-xl bg-amber-600 px-5 py-2 text-sm font-bold text-white hover:bg-amber-500 cursor-pointer"
+                        className="rounded-xl bg-amber-600 px-5 py-2 text-sm font-bold text-white hover:bg-amber-500 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                       >
                         🔄 Mulligan (4 neue M-Karten)
                       </button>
@@ -1483,8 +1508,10 @@ export function DuelArena({
                     {th?.button === "starter_self" ? `👆 Ich beginne (${me.name})` : `Ich beginne (${me.name})`}
                   </button>
                   <button
+                    disabled={tutorialGuided}
+                    title={tutorialGuided ? "Im Tutorial beginnst du zuerst!" : undefined}
                     onClick={() => onAction({ type: "CHOOSE_STARTER", firstSeat: oppSeat })}
-                    className="rounded-xl bg-slate-800 border border-slate-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-700 cursor-pointer"
+                    className="rounded-xl bg-slate-800 border border-slate-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                   >
                     {opp.name} beginnt
                   </button>
@@ -1511,9 +1538,12 @@ export function DuelArena({
                     {ALL_ATTRIBUTES.map((attr) => {
                       const active = pickedAttrs.includes(attr);
                       const isTutAttr = !active && !!th?.attrs?.includes(attr);
+                      const attrLockedByTut =
+                        tutorialGuided && !!th?.attrs && !active && !th.attrs.includes(attr);
                       return (
                         <button
                           key={attr}
+                          disabled={attrLockedByTut}
                           onClick={() => {
                             setPickedAttrs((prev) =>
                               prev.includes(attr)
@@ -1523,7 +1553,7 @@ export function DuelArena({
                                   : [prev[1], attr]
                             );
                           }}
-                          className={`rounded-xl border px-2 py-2 text-xs font-bold transition cursor-pointer ${
+                          className={`rounded-xl border px-2 py-2 text-xs font-bold transition cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed ${
                             active
                               ? "ring-2 ring-white bg-indigo-600 border-indigo-300 text-white"
                               : isTutAttr
@@ -1655,41 +1685,50 @@ export function DuelArena({
                   </form>
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2 overflow-y-auto pr-1">
-                    {view.pendingChoice.options.map((opt, idx) => {
-                      const isTutChoice =
+                    {(() => {
+                      const hasMatchingChoice =
+                        tutorialGuided &&
                         th?.button === "choice_option" &&
-                        (th.preferredChoiceMatch
-                          ? opt.label.includes(th.preferredChoiceMatch)
-                          : idx === 0);
-                      return (
-                      <button
-                        key={opt.id}
-                        onMouseEnter={() => {
-                          if (opt.cardId) setInspectedCardId(opt.cardId);
-                        }}
-                        onClick={() =>
-                          onAction({
-                            type: "RESOLVE_CHOICE",
-                            choiceId: view.pendingChoice!.id,
-                            optionId: opt.id,
-                          })
-                        }
-                        className={`rounded-xl border p-3 text-left transition hover:border-indigo-400 hover:bg-indigo-950/40 cursor-pointer ${
-                          isTutChoice
-                            ? "border-amber-300 bg-amber-950/40 ring-2 ring-amber-300 animate-pulse"
-                            : "border-slate-700 bg-slate-950/90"
-                        }`}
-                      >
-                        <div className="text-sm font-bold text-white">
-                          {isTutChoice ? "👆 " : ""}
-                          {opt.label}
-                        </div>
-                        {opt.description && (
-                          <div className="mt-0.5 text-[11px] text-slate-400">{opt.description}</div>
-                        )}
-                      </button>
-                      );
-                    })}
+                        !!th.preferredChoiceMatch &&
+                        view.pendingChoice!.options.some((o) => o.label.includes(th.preferredChoiceMatch!));
+                      return view.pendingChoice!.options.map((opt, idx) => {
+                        const isTutChoice =
+                          th?.button === "choice_option" &&
+                          (th.preferredChoiceMatch
+                            ? opt.label.includes(th.preferredChoiceMatch)
+                            : idx === 0);
+                        const lockedChoice = hasMatchingChoice && !isTutChoice;
+                        return (
+                          <button
+                            key={opt.id}
+                            disabled={lockedChoice}
+                            onMouseEnter={() => {
+                              if (opt.cardId) setInspectedCardId(opt.cardId);
+                            }}
+                            onClick={() =>
+                              onAction({
+                                type: "RESOLVE_CHOICE",
+                                choiceId: view.pendingChoice!.id,
+                                optionId: opt.id,
+                              })
+                            }
+                            className={`rounded-xl border p-3 text-left transition hover:border-indigo-400 hover:bg-indigo-950/40 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                              isTutChoice
+                                ? "border-amber-300 bg-amber-950/40 ring-2 ring-amber-300 animate-pulse"
+                                : "border-slate-700 bg-slate-950/90"
+                            }`}
+                          >
+                            <div className="text-sm font-bold text-white">
+                              {isTutChoice ? "👆 " : ""}
+                              {opt.label}
+                            </div>
+                            {opt.description && (
+                              <div className="mt-0.5 text-[11px] text-slate-400">{opt.description}</div>
+                            )}
+                          </button>
+                        );
+                      });
+                    })()}
                   </div>
                 )}
               </div>
@@ -2201,8 +2240,14 @@ export function DuelArena({
                   <div className="flex gap-2 overflow-x-auto pb-1 pt-3">
                     {me.handM.map((inst) => {
                       const isTutCard = th?.handCardId === inst.cardId;
+                      const dimmedByTut = tutorialGuided && !!th?.handCardId && !isTutCard;
                       return (
-                      <div key={inst.instanceId} className={`relative shrink-0 rounded-xl ${isTutCard ? glowBtn : ""}`}>
+                      <div
+                        key={inst.instanceId}
+                        className={`relative shrink-0 rounded-xl transition-opacity ${isTutCard ? glowBtn : ""} ${
+                          dimmedByTut ? "opacity-45" : ""
+                        }`}
+                      >
                         {isTutCard && (
                           <span className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-black text-slate-950 shadow-lg animate-bounce">
                             {th?.pointerLabel || "👆 Spielen!"}
@@ -2211,8 +2256,8 @@ export function DuelArena({
                         <CardTile
                           cardId={inst.cardId}
                           compact
-                          draggable={!isSpectator && !mustDiscardEnd}
-                          onDragStart={isSpectator ? undefined : (e) => handleHandDragStart(e, inst, "M")}
+                          draggable={!isSpectator && !mustDiscardEnd && !dimmedByTut}
+                          onDragStart={isSpectator || dimmedByTut ? undefined : (e) => handleHandDragStart(e, inst, "M")}
                           onDragEnd={isSpectator ? undefined : handleHandDragEnd}
                           selected={
                             !isSpectator &&
@@ -2236,8 +2281,14 @@ export function DuelArena({
                   <div className="flex gap-2 overflow-x-auto pb-1 pt-3">
                     {(me.handA ?? []).map((inst) => {
                       const isTutCard = th?.handCardId === inst.cardId;
+                      const dimmedByTut = tutorialGuided && !!th?.handCardId && !isTutCard;
                       return (
-                      <div key={inst.instanceId} className={`relative shrink-0 rounded-xl ${isTutCard ? glowBtn : ""}`}>
+                      <div
+                        key={inst.instanceId}
+                        className={`relative shrink-0 rounded-xl transition-opacity ${isTutCard ? glowBtn : ""} ${
+                          dimmedByTut ? "opacity-45" : ""
+                        }`}
+                      >
                         {isTutCard && (
                           <span className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-black text-slate-950 shadow-lg animate-bounce">
                             {th?.pointerLabel || "👆 Spielen!"}
@@ -2246,8 +2297,8 @@ export function DuelArena({
                         <CardTile
                           cardId={inst.cardId}
                           compact
-                          draggable={!isSpectator}
-                          onDragStart={isSpectator ? undefined : (e) => handleHandDragStart(e, inst, "A")}
+                          draggable={!isSpectator && !dimmedByTut}
+                          onDragStart={isSpectator || dimmedByTut ? undefined : (e) => handleHandDragStart(e, inst, "A")}
                           onDragEnd={isSpectator ? undefined : handleHandDragEnd}
                           selected={!isSpectator && pending?.kind === "PLAY_ITEM" && pending.instanceId === inst.instanceId}
                           highlight={isTutCard ? "playable" : null}
@@ -2669,14 +2720,19 @@ export function DuelArena({
                   {isMyTurn && hasPriority && view.chain.length === 0 && view.phase === "MAIN" && (
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
-                        disabled={!me.characters.some(Boolean)}
+                        disabled={
+                          !me.characters.some(Boolean) ||
+                          (tutorialGuided && th?.button !== "phase_battle")
+                        }
                         title={
-                          me.characters.some(Boolean)
-                            ? "In die Battle-Phase wechseln"
-                            : "Du hast noch keinen Charakter auf dem Feld"
+                          tutorialGuided && th?.button !== "phase_battle"
+                            ? "Führe zuerst den gold markierten Tutorial-Schritt aus"
+                            : me.characters.some(Boolean)
+                              ? "In die Battle-Phase wechseln"
+                              : "Du hast noch keinen Charakter auf dem Feld"
                         }
                         onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "BATTLE" })}
-                        className={`inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 py-2 text-xs font-extrabold text-white hover:bg-rose-500 disabled:opacity-35 cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 py-2 text-xs font-extrabold text-white hover:bg-rose-500 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
                           th?.button === "phase_battle" ? glowBtn : ""
                         }`}
                       >
@@ -2684,8 +2740,14 @@ export function DuelArena({
                         <Swords className="h-3.5 w-3.5" /> Battle-Phase
                       </button>
                       <button
+                        disabled={tutorialGuided && th?.button !== "phase_end"}
+                        title={
+                          tutorialGuided && th?.button !== "phase_end"
+                            ? "Führe zuerst den gold markierten Tutorial-Schritt aus"
+                            : undefined
+                        }
                         onClick={() => onAction({ type: "ADVANCE_PHASE", targetPhase: "END" })}
-                        className={`rounded-xl bg-indigo-600 py-2 text-xs font-extrabold text-white hover:bg-indigo-500 cursor-pointer ${
+                        className={`rounded-xl bg-indigo-600 py-2 text-xs font-extrabold text-white hover:bg-indigo-500 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
                           th?.button === "phase_end" ? glowBtn : ""
                         }`}
                       >
@@ -3246,6 +3308,12 @@ export function DuelArena({
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
                 />
 
+                {!showSandboxBar && (
+                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[10px] text-slate-400">
+                    👁️ Nur Ansicht (alphabetisch) – Karteneffekte zum Suchen/Wiederbeleben öffnen automatisch ein Auswahlfenster.
+                  </div>
+                )}
+
                 <div className="space-y-1 max-h-[55vh] overflow-y-auto pr-1">
                   {filteredSearchPool.map((inst) => {
                     const card = getCard(inst.cardId);
@@ -3263,7 +3331,7 @@ export function DuelArena({
                             {card.kind === "character" ? `${card.attribute} • ${card.hp} HP` : card.itemType}
                           </div>
                         </div>
-                        {!isSpectator && (
+                        {!isSpectator && showSandboxBar && (
                         <div className="flex gap-1 shrink-0">
                           {isDeck ? (
                             <>
