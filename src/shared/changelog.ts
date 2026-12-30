@@ -7,6 +7,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.5.1",
+    title: "25 neue Karten-Artworks & eigene TCG-Kartenrückseite",
+    tag: "Visuals",
+    changes: [
+      "25 von RedRacer designte Karten-Artworks (6 Charaktere & 19 Items) sauber als einheitliches Artwork-Fenster im App-Rahmen integriert (Option 2).",
+      "Artworks sind jetzt überall sichtbar: im Deckbuilder (Karten-Übersicht, Deckliste & Detail-Ansicht), auf der Hand, in den Charakter- & Item-Zonen sowie im Karten-Inspektor.",
+      "Neue maßgeschneiderte Anime-TCG-Kartenrückseite im exakten 5:7-Kartenformat für alle Ziehstapel (M-Deck & A-Deck auf beiden Seiten) sowie verdeckte Handkarten.",
+      "Automatische Erkennung in der Grafik-Checkliste aktualisiert (25/136 Karten direkt als eingebaut markiert).",
+    ],
+  },
+  {
     version: "0.5.0",
     title: "Aufgeräumte Lobby, User-Dropdown, Profilbilder, Passwort ändern & Zufalls-Deck",
     tag: "Großes Update",

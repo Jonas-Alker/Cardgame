@@ -26,6 +26,113 @@ function formatRemainingTurns(expiresAfterTurn: number | undefined, currentTurn:
   return `${rem}Z`;
 }
 
+export function DrawPileCard({
+  label,
+  deck,
+  count,
+  clickable,
+  drawHighlight,
+  subtitle,
+  onClick,
+}: {
+  label: string;
+  deck: "M" | "A";
+  count: number;
+  clickable?: boolean;
+  drawHighlight?: boolean;
+  subtitle?: string;
+  onClick?: () => void;
+}) {
+  const isM = deck === "M";
+  const accentBorder = drawHighlight
+    ? "border-emerald-400 ring-2 ring-emerald-400 shadow-lg shadow-emerald-500/35 animate-pulse"
+    : isM
+      ? "border-amber-400/65 hover:border-amber-300"
+      : "border-sky-400/65 hover:border-sky-300";
+  const stackShadow =
+    count > 10
+      ? "shadow-[2px_2px_0_rgba(15,23,42,0.95),4px_4px_0_rgba(148,163,184,0.35),6px_6px_0_rgba(15,23,42,0.9)]"
+      : count > 0
+        ? "shadow-[2px_2px_0_rgba(15,23,42,0.95),3px_3px_0_rgba(148,163,184,0.3)]"
+        : "";
+
+  const content = (
+    <>
+      <img
+        src="./card-back.jpg"
+        alt={`${label} Rückseite`}
+        className={`h-full w-full object-cover transition-opacity ${count > 0 ? "opacity-95 group-hover:opacity-100" : "opacity-25 grayscale"}`}
+      />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/15 to-slate-950/85" />
+      <div className="absolute inset-x-1 top-1 flex justify-center">
+        <span
+          className={`rounded-md px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide border backdrop-blur-sm ${
+            isM
+              ? "bg-amber-950/85 text-amber-200 border-amber-400/50"
+              : "bg-sky-950/85 text-sky-200 border-sky-400/50"
+          }`}
+        >
+          {label}
+        </span>
+      </div>
+      <div className="absolute inset-0 flex items-center justify-center">
+        <span className="rounded-lg bg-slate-950/85 px-2.5 py-0.5 text-base font-black text-white border border-white/25 shadow-md backdrop-blur-sm">
+          {count}
+        </span>
+      </div>
+      {subtitle && (
+        <div className="absolute inset-x-1 bottom-1 flex justify-center">
+          <span
+            className={`truncate rounded px-1.5 py-0.5 text-[8.5px] font-extrabold backdrop-blur-sm ${
+              drawHighlight
+                ? "bg-emerald-600/95 text-white"
+                : "bg-slate-950/85 text-slate-200 border border-white/15"
+            }`}
+          >
+            {subtitle}
+          </span>
+        </div>
+      )}
+    </>
+  );
+
+  const baseClass = `group relative mx-auto w-[84px] aspect-[5/7] overflow-hidden rounded-xl border-2 bg-slate-950 select-none transition-transform ${accentBorder} ${stackShadow}`;
+
+  if (clickable && onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`${baseClass} hover:scale-[1.03] active:scale-[0.98] cursor-pointer`}
+      >
+        {content}
+      </button>
+    );
+  }
+  return <div className={baseClass}>{content}</div>;
+}
+
+export function HiddenHandCardBack({ deck }: { deck: "M" | "A" }) {
+  const isM = deck === "M";
+  return (
+    <div
+      title={isM ? "Verdeckte Main-Handkarte" : "Verdeckte A-Handkarte"}
+      className={`relative w-7 aspect-[5/7] overflow-hidden rounded border bg-slate-950 shadow-sm shrink-0 ${
+        isM ? "border-amber-400/60" : "border-sky-400/65"
+      }`}
+    >
+      <img src="./card-back.jpg" alt="" className="h-full w-full object-cover opacity-90" />
+      <span
+        className={`absolute bottom-0.5 right-0.5 rounded px-0.5 text-[7px] font-black leading-tight ${
+          isM ? "bg-amber-950/90 text-amber-200" : "bg-sky-950/90 text-sky-200"
+        }`}
+      >
+        {deck}
+      </span>
+    </div>
+  );
+}
+
 export function CardTile({
   cardId,
   boardChar,
@@ -84,22 +191,12 @@ export function CardTile({
       onMouseEnter={onInspect}
       className={`group relative flex flex-col justify-between rounded-xl border text-left transition-all bg-gradient-to-b overflow-hidden select-none ${
         isChar ? `${visualAttrStyle!.bg} ${visualAttrStyle!.border}` : `${itemStyle!.bg} ${itemStyle!.border}`
-      } ${ringClass} ${compact ? "w-28 h-36 p-1.5" : "w-32 h-44 p-2"} hover:brightness-110 ${
+      } ${ringClass} ${compact ? "w-28 h-[154px] p-1.5" : "w-32 h-[180px] p-2"} hover:brightness-110 ${
         draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
       }`}
     >
-      {/* Optional custom artwork from /public/cards/<cardId>.(png|jpg|webp) */}
-      {artUrl && !imgFailed && (
-        <img
-          src={artUrl}
-          alt=""
-          onError={() => setImgFailed(true)}
-          className="absolute inset-0 h-full w-full object-cover opacity-25 pointer-events-none"
-        />
-      )}
-
       {/* Top row: Name + HP / Deck badge */}
-      <div className="relative z-10 flex items-start justify-between gap-1">
+      <div className="relative z-10 flex items-start justify-between gap-1 shrink-0">
         <div className="min-w-0">
           <div className="truncate text-[11px] font-bold leading-tight text-white drop-shadow">
             {card.name}
@@ -125,11 +222,27 @@ export function CardTile({
         )}
       </div>
 
+      {/* Option 2: Framed Anime Artwork Window (from /public/cards/<cardId>.jpg) */}
+      {artUrl && !imgFailed && (
+        <div
+          className={`relative z-10 mt-1 w-full overflow-hidden rounded-md border border-white/20 bg-slate-950/70 shadow-inner shrink-0 ${
+            compact ? "h-[54px]" : "h-[68px]"
+          }`}
+        >
+          <img
+            src={artUrl}
+            alt={card.name}
+            onError={() => setImgFailed(true)}
+            className="h-full w-full object-cover object-top"
+          />
+        </div>
+      )}
+
       {/* Middle emblem / info */}
-      <div className="relative z-10 my-auto flex flex-col gap-1">
+      <div className="relative z-10 my-auto flex flex-col gap-0.5 pt-0.5 overflow-hidden">
         {isChar ? (
-          <div className="flex flex-wrap items-center gap-1">
-            <span className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-semibold border ${origAttrStyle!.badge}`}>
+          <div className="flex flex-wrap items-center gap-0.5">
+            <span className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[8.5px] font-semibold border ${origAttrStyle!.badge}`}>
               {origAttrStyle!.icon} {card.attribute}
             </span>
             {tempAttr && (
@@ -153,7 +266,7 @@ export function CardTile({
             ))}
           </div>
         ) : (
-          <p className="line-clamp-3 text-[9px] leading-snug text-slate-200/90">
+          <p className={`${artUrl && !imgFailed ? "line-clamp-2 text-[8.5px]" : "line-clamp-3 text-[9px]"} leading-snug text-slate-200/90`}>
             {card.effect}
           </p>
         )}
@@ -320,6 +433,7 @@ export function CardDetailPanel({
   currentTurn?: number;
 }) {
   const isChar = card.kind === "character";
+  const artUrl = getInstalledCardArtUrl(card.id);
   const origAttrStyle = isChar ? ATTRIBUTE_STYLE[card.attribute] : null;
   const tempEffect = boardChar?.timedEffects.find((e) => e.kind === "TEMP_ATTRIBUTE" && e.attribute);
   const tempAttr = tempEffect?.attribute ?? null;
@@ -383,6 +497,19 @@ export function CardDetailPanel({
           </div>
         )}
       </div>
+
+      {artUrl && (
+        <div
+          key={card.id}
+          className="mt-2.5 overflow-hidden rounded-xl border border-white/20 bg-slate-950/70 shadow-lg"
+        >
+          <img
+            src={artUrl}
+            alt={card.name}
+            className="w-full aspect-[4/3] max-h-48 object-cover object-top"
+          />
+        </div>
+      )}
 
       {isChar ? (
         <div className="mt-3 space-y-2 text-xs">

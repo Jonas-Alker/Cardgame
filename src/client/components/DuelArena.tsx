@@ -48,7 +48,8 @@ import {
   setSoundEnabled,
   setSoundVolume,
 } from "../lib/sound";
-import { CardDetailPanel, CardTile } from "./CardVisual";
+import { getInstalledCardArtUrl } from "../../shared/installed-art";
+import { CardDetailPanel, CardTile, DrawPileCard, HiddenHandCardBack } from "./CardVisual";
 import { PlayerAvatar } from "./PlayerAvatar";
 
 interface DuelArenaProps {
@@ -1582,26 +1583,19 @@ export function DuelArena({
                 ))}
               </div>
             ) : (
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 {Array.from({ length: opp.handMCount }).map((_, i) => (
-                  <div key={`om-${i}`} className="h-7 w-5 rounded border border-amber-500/40 bg-amber-950/60 text-[9px] flex items-center justify-center text-amber-300 font-bold">
-                    M
-                  </div>
+                  <HiddenHandCardBack key={`om-${i}`} deck="M" />
                 ))}
                 {Array.from({ length: opp.handACount }).map((_, i) => (
-                  <div key={`oa-${i}`} className="h-7 w-5 rounded border border-sky-400/50 bg-sky-950/60 text-[9px] flex items-center justify-center text-sky-300 font-bold">
-                    A
-                  </div>
+                  <HiddenHandCardBack key={`oa-${i}`} deck="A" />
                 ))}
               </div>
             )}
 
             {/* Opponent Item Row (6-col Ruleset Layout: [M-Deck][Friedhof][Item1][Item2][Item3][ ]) */}
             <div className="grid grid-cols-6 gap-2 items-center">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-center text-[10px] text-slate-400">
-                <div className="font-bold text-amber-300">M-Deck</div>
-                <div className="text-base font-black text-white">{opp.mainDeckCount}</div>
-              </div>
+              <DrawPileCard label="M-Deck" deck="M" count={opp.mainDeckCount} />
               <button
                 type="button"
                 onClick={() => {
@@ -1619,6 +1613,7 @@ export function DuelArena({
                 const dropKey = `opp-item-${iz}`;
                 const isDragTarget = draggingCard?.kind === "item" && it !== null;
                 const eqName = it ? findEquippedCharName(oppSeat, it.equippedToInstanceId) : null;
+                const itemArt = it ? getInstalledCardArtUrl(it.cardId) : null;
                 return (
                   <div
                     key={iz}
@@ -1633,7 +1628,7 @@ export function DuelArena({
                       if (dragOverKey === dropKey) setDragOverKey(null);
                     }}
                     onDrop={(e) => handleDropOnOppZone(e, "item", iz)}
-                    className={`min-h-[60px] rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer transition ${
+                    className={`relative min-h-[76px] overflow-hidden rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer transition ${
                       dragOverKey === dropKey
                         ? "border-rose-400 bg-rose-500/25 ring-2 ring-rose-400"
                         : it
@@ -1642,8 +1637,15 @@ export function DuelArena({
                     }`}
                   >
                     {it ? (
-                      <div className="text-center">
-                        <div className="text-[11px] font-bold text-white leading-tight">
+                      <div className="w-full text-center space-y-1">
+                        {itemArt && (
+                          <img
+                            src={itemArt}
+                            alt={getCard(it.cardId).name}
+                            className="mx-auto h-9 w-full rounded-md border border-white/15 object-cover object-center"
+                          />
+                        )}
+                        <div className="truncate text-[11px] font-bold text-white leading-tight">
                           {getCard(it.cardId).name}
                           {it.stackedCards && it.stackedCards.length > 1 ? ` ×${it.stackedCards.length}` : ""}
                         </div>
@@ -1667,10 +1669,7 @@ export function DuelArena({
 
             {/* Opponent Character Row (6-col Ruleset Layout: [A-Deck][Char1][Char2][Char3][Char4][ ]) */}
             <div className="grid grid-cols-6 gap-2 items-center">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-center text-[10px] text-slate-400">
-                <div className="font-bold text-sky-300">A-Deck</div>
-                <div className="text-base font-black text-white">{opp.equipDeckCount}</div>
-              </div>
+              <DrawPileCard label="A-Deck" deck="A" count={opp.equipDeckCount} />
               {[0, 1, 2, 3].map((cz) => {
                 const ch = opp.characters[cz];
                 const dropKey = `opp-char-${cz}`;
@@ -1694,7 +1693,7 @@ export function DuelArena({
                       if (dragOverKey === dropKey) setDragOverKey(null);
                     }}
                     onDrop={(e) => handleDropOnOppZone(e, "char", cz)}
-                    className={`min-h-[146px] rounded-xl border border-dashed flex items-center justify-center transition ${
+                    className={`min-h-[158px] rounded-xl border border-dashed flex items-center justify-center transition ${
                       dragOverKey === dropKey
                         ? "border-rose-400 bg-rose-500/25 ring-2 ring-rose-400"
                         : ch
@@ -1757,7 +1756,7 @@ export function DuelArena({
                       if (dragOverKey === dropKey) setDragOverKey(null);
                     }}
                     onDrop={(e) => handleDropOnMyCharZone(e, cz)}
-                    className={`min-h-[146px] rounded-xl border border-dashed flex items-center justify-center transition ${
+                    className={`min-h-[158px] rounded-xl border border-dashed flex items-center justify-center transition ${
                       dragOverKey === dropKey
                         ? "border-emerald-300 bg-emerald-500/25 ring-2 ring-emerald-300 scale-[1.02]"
                         : canDropSummon
@@ -1793,7 +1792,13 @@ export function DuelArena({
                   </div>
                 );
               })}
-              <button
+              <DrawPileCard
+                label="A-Deck"
+                deck="A"
+                count={me.equipDeckCount}
+                clickable={!isSpectator}
+                drawHighlight={needsMyDraw}
+                subtitle={needsMyDraw ? "👆 Ziehen!" : isSpectator ? undefined : "Durchsuchen"}
                 onClick={() => {
                   if (needsMyDraw) {
                     onAction({ type: "DRAW_PHASE_CARDS" });
@@ -1802,18 +1807,7 @@ export function DuelArena({
                   setDeckSearchTab("A");
                   setSidebarTab("zones");
                 }}
-                className={`rounded-xl border p-2 text-center text-[10px] transition cursor-pointer ${
-                  needsMyDraw
-                    ? "border-emerald-400 bg-emerald-950/60 ring-2 ring-emerald-400 shadow-lg shadow-emerald-500/30 animate-pulse"
-                    : "border-sky-500/40 bg-sky-950/30 hover:bg-sky-950/50"
-                }`}
-              >
-                <div className="font-bold text-sky-300">A-Deck</div>
-                <div className="text-base font-black text-white">{me.equipDeckCount}</div>
-                <div className={`text-[9px] font-bold ${needsMyDraw ? "text-emerald-300" : "text-sky-400"}`}>
-                  {needsMyDraw ? "👆 Ziehen!" : "Durchsuchen"}
-                </div>
-              </button>
+              />
             </div>
 
             {/* My Item Row (6-col Ruleset Layout: [ ][Item1][Item2][Item3][Friedhof][M-Deck]) */}
@@ -1832,6 +1826,7 @@ export function DuelArena({
                     pending?.kind === "PLAY_ITEM") &&
                   (it === null || canStackZorro);
                 const eqName = it ? findEquippedCharName(mySeat, it.equippedToInstanceId) : null;
+                const itemArt = it ? getInstalledCardArtUrl(it.cardId) : null;
                 return (
                   <div
                     key={iz}
@@ -1846,7 +1841,7 @@ export function DuelArena({
                       if (dragOverKey === dropKey) setDragOverKey(null);
                     }}
                     onDrop={(e) => handleDropOnMyItemZone(e, iz)}
-                    className={`min-h-[60px] rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer transition ${
+                    className={`relative min-h-[76px] overflow-hidden rounded-xl border border-dashed p-1.5 flex items-center justify-center cursor-pointer transition ${
                       dragOverKey === dropKey
                         ? "border-sky-300 bg-sky-500/25 ring-2 ring-sky-300"
                         : canDropItem
@@ -1857,8 +1852,15 @@ export function DuelArena({
                     }`}
                   >
                     {it ? (
-                      <div className="text-center">
-                        <div className="text-[11px] font-bold text-white leading-tight">
+                      <div className="w-full text-center space-y-1">
+                        {itemArt && (
+                          <img
+                            src={itemArt}
+                            alt={getCard(it.cardId).name}
+                            className="mx-auto h-9 w-full rounded-md border border-white/15 object-cover object-center"
+                          />
+                        )}
+                        <div className="truncate text-[11px] font-bold text-white leading-tight">
                           {getCard(it.cardId).name}
                           {it.stackedCards && it.stackedCards.length > 1 ? ` ×${it.stackedCards.length}` : ""}
                         </div>
@@ -1889,7 +1891,19 @@ export function DuelArena({
                 <div className="font-bold text-slate-300">Friedhof</div>
                 <div className="text-base font-black text-white">{me.graveyard.length}</div>
               </button>
-              <button
+              <DrawPileCard
+                label="M-Deck"
+                deck="M"
+                count={me.mainDeckCount}
+                clickable={!isSpectator}
+                drawHighlight={needsMyDraw && view.turnNumber > 1}
+                subtitle={
+                  needsMyDraw && view.turnNumber > 1
+                    ? "👆 Ziehen!"
+                    : isSpectator
+                      ? undefined
+                      : "Durchsuchen"
+                }
                 onClick={() => {
                   if (needsMyDraw) {
                     onAction({ type: "DRAW_PHASE_CARDS" });
@@ -1898,22 +1912,7 @@ export function DuelArena({
                   setDeckSearchTab("M");
                   setSidebarTab("zones");
                 }}
-                className={`rounded-xl border p-2 text-center text-[10px] transition cursor-pointer ${
-                  needsMyDraw && view.turnNumber > 1
-                    ? "border-emerald-400 bg-emerald-950/60 ring-2 ring-emerald-400 shadow-lg shadow-emerald-500/30 animate-pulse"
-                    : "border-amber-500/40 bg-amber-950/30 hover:bg-amber-950/50"
-                }`}
-              >
-                <div className="font-bold text-amber-300">M-Deck</div>
-                <div className="text-base font-black text-white">{me.mainDeckCount}</div>
-                <div
-                  className={`text-[9px] font-bold ${
-                    needsMyDraw && view.turnNumber > 1 ? "text-emerald-300" : "text-amber-400"
-                  }`}
-                >
-                  {needsMyDraw && view.turnNumber > 1 ? "👆 Ziehen!" : "Durchsuchen"}
-                </div>
-              </button>
+              />
             </div>
 
             {/* My Stats + Hand */}
@@ -2002,16 +2001,12 @@ export function DuelArena({
               </div>
             ) : (
               <div className="flex items-center justify-between gap-2 py-1">
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {Array.from({ length: me.handMCount }).map((_, i) => (
-                    <div key={`mm-${i}`} className="h-7 w-5 rounded border border-amber-500/40 bg-amber-950/60 text-[9px] flex items-center justify-center text-amber-300 font-bold">
-                      M
-                    </div>
+                    <HiddenHandCardBack key={`mm-${i}`} deck="M" />
                   ))}
                   {Array.from({ length: me.handACount }).map((_, i) => (
-                    <div key={`ma-${i}`} className="h-7 w-5 rounded border border-sky-400/50 bg-sky-950/60 text-[9px] flex items-center justify-center text-sky-300 font-bold">
-                      A
-                    </div>
+                    <HiddenHandCardBack key={`ma-${i}`} deck="A" />
                   ))}
                 </div>
                 <span className="text-[10px] text-slate-500">Hand verdeckt (Fair-Play)</span>

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ALL_ANIMES, ALL_CARDS, CARD_CATALOG, getCard, validateDeck } from "../../shared/cards";
+import { getInstalledCardArtUrl } from "../../shared/installed-art";
 import { ALL_ATTRIBUTES, type Attribute, type CardDefinition, type DeckList } from "../../shared/types";
 import { ATTRIBUTE_STYLE, ITEM_STYLE } from "../lib/theme";
 import { CardDetailPanel } from "./CardVisual";
@@ -614,6 +615,7 @@ export function DeckBuilder({
                 const count = deckCopyCounts.get(card.id) ?? 0;
                 const atLimit = count >= card.maxCopies;
                 const isChar = card.kind === "character";
+                const artUrl = getInstalledCardArtUrl(card.id);
 
                 return (
                   <div
@@ -654,6 +656,22 @@ export function DeckBuilder({
                           </span>
                         )}
                       </div>
+
+                      {/* Option 2: Framed Anime Artwork Window in DeckBuilder */}
+                      {artUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setDetailCard(card)}
+                          className="mt-2.5 block w-full overflow-hidden rounded-xl border border-white/20 bg-slate-950/70 shadow-md cursor-pointer group"
+                          title="Klicken für volle Karten-Details"
+                        >
+                          <img
+                            src={artUrl}
+                            alt={card.name}
+                            className="h-32 w-full object-cover object-top transition-transform duration-200 group-hover:scale-[1.03]"
+                          />
+                        </button>
+                      )}
 
                       {/* Clean readable preview */}
                       <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-slate-200/90">
@@ -919,27 +937,38 @@ export function DeckBuilder({
               </div>
 
               <div className="space-y-1.5 overflow-y-auto max-h-[52vh] pr-1">
-                {groupedActiveTab.map(({ card, count }) => (
+                {groupedActiveTab.map(({ card, count }) => {
+                  const thumbUrl = getInstalledCardArtUrl(card.id);
+                  return (
                   <div
                     key={card.id}
                     className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-2.5 py-2 hover:border-slate-700"
                   >
                     <button
                       onClick={() => setDetailCard(card)}
-                      className="min-w-0 flex-1 text-left cursor-pointer"
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
                     >
-                      <div className="truncate text-xs font-bold text-white">
-                        {card.kind === "character"
-                          ? ATTRIBUTE_STYLE[card.attribute].icon
-                          : card.itemType === "Equip"
-                            ? "🗡️"
-                            : card.itemType === "Quick"
-                              ? "⚡"
-                              : "📜"}{" "}
-                        {card.name}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {card.kind === "character" ? `${card.anime} • ${card.hp} HP` : ITEM_STYLE[card.itemType].label}
+                      {thumbUrl && (
+                        <img
+                          src={thumbUrl}
+                          alt={card.name}
+                          className="h-8 w-10 shrink-0 rounded-md border border-white/15 object-cover object-top"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-white">
+                          {card.kind === "character"
+                            ? ATTRIBUTE_STYLE[card.attribute].icon
+                            : card.itemType === "Equip"
+                              ? "🗡️"
+                              : card.itemType === "Quick"
+                                ? "⚡"
+                                : "📜"}{" "}
+                          {card.name}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {card.kind === "character" ? `${card.anime} • ${card.hp} HP` : ITEM_STYLE[card.itemType].label}
+                        </div>
                       </div>
                     </button>
 
@@ -962,7 +991,8 @@ export function DeckBuilder({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
 
                 {groupedActiveTab.length === 0 && (
                   <div className="py-10 text-center text-xs text-slate-500">
