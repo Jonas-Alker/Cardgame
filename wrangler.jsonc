@@ -3,6 +3,7 @@
   "name": "anime-tcg-arena",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-11",
+  "keep_vars": true,
   "observability": {
     "enabled": true,
     "traces": {
