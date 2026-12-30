@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.4",
+    title: "Tutorial-Attributsperre & Engine-Absicherung",
+    tag: "Bugfix",
+    changes: [
+      "Im Tutorial bleiben alle anderen 10 Attribute jetzt auch NACH dem Anklicken von Wasser & Wind gesperrt (kein versehentliches Wechseln mehr vor dem Bestätigen).",
+      "Mulligan, Starter-Wahl und Attribut-Wahl sind zusätzlich auch direkt in der Tutorial-Logik abgesichert.",
+    ],
+  },
+  {
     version: "0.6.3",
     title: "Strenge Tutorial-Führung & Deck/Friedhof-Schutz",
     tag: "Bugfix",

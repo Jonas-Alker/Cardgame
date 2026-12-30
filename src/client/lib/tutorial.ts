@@ -271,6 +271,20 @@ export function applyTutorialPlayerAction(
   seat: PlayerSeat,
   action: GameAction
 ): { ok: boolean; error?: string } {
+  if (seat === 0) {
+    if (action.type === "MULLIGAN" && !action.keep) {
+      return { ok: false, error: "Im Tutorial behalten wir die vorbereitete Starthand!" };
+    }
+    if (action.type === "CHOOSE_STARTER" && action.firstSeat !== 0) {
+      return { ok: false, error: "Im Tutorial beginnst du zuerst!" };
+    }
+    if (
+      action.type === "PICK_ATTRIBUTES" &&
+      !(action.attributes.includes("Wasser") && action.attributes.includes("Wind"))
+    ) {
+      return { ok: false, error: "Wähle im Tutorial bitte Wasser & Wind!" };
+    }
+  }
   const res = applyAction(state, seat, action);
   if (res.ok && state.phase === "SETUP_STARTER") {
     state.starterChooserSeat = 0;
@@ -611,7 +625,7 @@ export function getTutorialCoach(
         ? "Perfekt! Klicke jetzt auf „✓ Attribute bestätigen“."
         : "Klicke auf die markierten Attribute „💧 Wasser“ und „🌪️ Wind“.",
       highlight: readyToConfirm
-        ? { button: "attr_confirm", pointerLabel: "👆 Bestätigen" }
+        ? { button: "attr_confirm", attrs: ["Wasser", "Wind"], pointerLabel: "👆 Bestätigen" }
         : { attrs: ["Wasser", "Wind"], pointerLabel: "👆 Wählen" },
     };
   }

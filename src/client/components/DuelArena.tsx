@@ -1537,14 +1537,15 @@ export function DuelArena({
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                     {ALL_ATTRIBUTES.map((attr) => {
                       const active = pickedAttrs.includes(attr);
+                      const isAllowedTutAttr = !th?.attrs || th.attrs.includes(attr);
                       const isTutAttr = !active && !!th?.attrs?.includes(attr);
-                      const attrLockedByTut =
-                        tutorialGuided && !!th?.attrs && !active && !th.attrs.includes(attr);
+                      const attrLockedByTut = tutorialGuided && !isAllowedTutAttr;
                       return (
                         <button
                           key={attr}
                           disabled={attrLockedByTut}
                           onClick={() => {
+                            if (attrLockedByTut) return;
                             setPickedAttrs((prev) =>
                               prev.includes(attr)
                                 ? prev.filter((a) => a !== attr)
