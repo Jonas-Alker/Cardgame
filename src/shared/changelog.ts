@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.5",
+    title: "Tutorial-Zonen-Sperre für Charakter-, Item- & Kampf-Ziele",
+    tag: "Bugfix",
+    changes: [
+      "Im Tutorial können Charaktere, Items und Angriffsziele in den geführten Runden jetzt nur noch in der gold markierten Zone abgelegt bzw. ausgewählt werden (sowohl per Klick als auch per Drag & Drop).",
+    ],
+  },
+  {
     version: "0.6.4",
     title: "Tutorial-Attributsperre & Engine-Absicherung",
     tag: "Bugfix",

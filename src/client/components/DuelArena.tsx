@@ -501,6 +501,10 @@ export function DuelArena({
     const existing = me.characters[zoneIndex];
 
     if (dragged.kind === "character" && card.kind === "character") {
+      if (tutorialGuided && th?.myCharZone !== undefined && zoneIndex !== th.myCharZone) {
+        flashHint(`Lege ${card.name} im Tutorial bitte auf die gold markierte Zone ${th.myCharZone + 1}!`);
+        return;
+      }
       if (existing !== null) {
         flashHint(`Zone ${zoneIndex + 1} ist bereits belegt – ziehe ${card.name} auf eine freie Zone!`);
         return;
@@ -594,6 +598,10 @@ export function DuelArena({
     const card = getCard(dragged.cardId);
     if (dragged.kind === "character") {
       flashHint(`Charaktere wie "${card.name}" gehören in eine freie Charakterzone (Zone 1–4)!`);
+      return;
+    }
+    if (tutorialGuided && th?.myItemZone !== undefined && itemZone !== th.myItemZone) {
+      flashHint(`Lege ${card.name} im Tutorial bitte auf die gold markierte Item-Zone ${th.myItemZone + 1}!`);
       return;
     }
     const existingItem = me.items[itemZone];
@@ -704,6 +712,10 @@ export function DuelArena({
 
     // 1. Summon into empty own zone
     if (pending?.kind === "SUMMON" && seat === mySeat && char === null) {
+      if (tutorialGuided && th?.myCharZone !== undefined && zone !== th.myCharZone) {
+        flashHint(`Lege die Karte im Tutorial bitte auf die gold markierte Zone ${th.myCharZone + 1}!`);
+        return;
+      }
       const payments = Object.entries(pending.hpPayments)
         .filter(([, amt]) => amt > 0)
         .map(([z, amount]) => ({ zoneIndex: Number(z), amount }));
@@ -739,6 +751,10 @@ export function DuelArena({
 
     // 4. Use Move targeting character
     if (pending?.kind === "USE_MOVE" && char !== null) {
+      if (tutorialGuided && th?.oppCharZone !== undefined && (seat !== oppSeat || zone !== th.oppCharZone)) {
+        flashHint("Greife im Tutorial bitte den gold markierten Gegner an!");
+        return;
+      }
       onAction({
         type: "USE_MOVE",
         charZone: pending.charZone,
@@ -775,6 +791,10 @@ export function DuelArena({
   function handleBoardItemClick(seat: PlayerSeat, zone: number) {
     const item = view.players[seat].items[zone];
     if (pending?.kind === "PLAY_ITEM") {
+      if (tutorialGuided && th?.myItemZone !== undefined && (seat !== mySeat || zone !== th.myItemZone)) {
+        flashHint(`Lege das Item im Tutorial bitte auf die gold markierte Item-Zone ${th.myItemZone + 1}!`);
+        return;
+      }
       if (pending.needsTarget === "equip" && seat === mySeat) {
         const canStackZorro =
           item !== null &&
@@ -2468,7 +2488,7 @@ export function DuelArena({
                     ? "👉 Klicke auf eine freie Item-Zone (1–3) – danach wählst du den Charakter zum Ausrüsten!"
                     : "👉 Klicke zuerst auf eine freie Item-Zone (1–3) – danach wählst du bei Bedarf das Ziel (oder klicke direkt ein Ziel):"}
                 </p>
-                {pending.needsTarget !== "equip" && (
+                {pending.needsTarget !== "equip" && !(tutorialGuided && th?.myItemZone !== undefined) && (
                   <button
                     onClick={() => {
                       onAction({
