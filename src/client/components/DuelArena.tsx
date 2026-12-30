@@ -144,7 +144,7 @@ export function DuelArena({
   const [annihilateName, setAnnihilateName] = useState("");
   const [choiceTextInput, setChoiceTextInput] = useState("");
   const [showSandboxBar, setShowSandboxBar] = useState(false);
-  const [autoPass, setAutoPass] = useState(false);
+  const [autoPassMode, setAutoPassMode] = useState<"smart" | "always" | "off">("smart");
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const [soundVol, setSoundVol] = useState(() => getSoundVolume());
   const [draggingCard, setDraggingCard] = useState<{
@@ -262,18 +262,88 @@ export function DuelArena({
   const needsMyDraw = !isSpectator && view.phase === "DRAW" && isMyTurn && !view.drawStepCompleted && hasPriority;
   const mustDiscardEnd = !isSpectator && view.phase === "END" && isMyTurn && (me.handM?.length ?? 0) > 5;
 
-  // Optional Auto-Pass for reaction windows (never skips manual Draw or own Main/Battle turns)
+  const hasPlayableReaction = useMemo(() => {
+    if (isSpectator) return false;
+    const mePlayerLike = {
+      ...me,
+      deckList: null,
+      mainDeck: [],
+      equipDeck: [],
+      handM: [],
+      handA: [],
+      kuromeKilledLastRound: [],
+      kuromeKilledThisRound: [],
+      roterFadenMillUsedTurn: -1,
+      interactedAnyThisTurn: false,
+    };
+    const handAll = [...(me.handM ?? []), ...(me.handA ?? [])];
+    const hasQuickCard = handAll.some((inst) => {
+      const c = getCard(inst.cardId);
+      return c.kind === "item" && isItemQuickNow(mePlayerLike, inst.cardId);
+    });
+    if (hasQuickCard) return true;
+
+    const shutdownActive =
+      view.players[0].items.some((it) => it && getCard(it.cardId).name === "Shutdown") ||
+      view.players[1].items.some((it) => it && getCard(it.cardId).name === "Shutdown");
+    if (shutdownActive) return false;
+
+    const blockedByOmote = view.chain.some(
+      (l) =>
+        l.sourceKind === "move" &&
+        l.seat !== mySeat &&
+        l.cardName === "Rock Lee" &&
+        l.label.includes("Omote Renge") &&
+        !l.negated &&
+        !l.destroyed
+    );
+    if (blockedByOmote) return false;
+
+    const currentRound = Math.ceil(Math.max(1, view.turnNumber) / 2);
+    return me.characters.some((ch) => {
+      if (!ch || ch.abilityDisabled) return false;
+      const card = getCharacterCard(ch.cardId);
+      if (!card || !isCharacterAbilityManuallyActivatable(card)) return false;
+      if (card.name === "Bakugo" || card.name === "Rock Lee") return false;
+      if (card.name === "Sasuke") {
+        return !ch.sasukeAmaterasuUsed || ch.sasukeMoveBurnUsedRound !== currentRound;
+      }
+      if (card.name === "Takemichi") return ch.takemichiUsedRound !== currentRound;
+      if (card.name === "Franky") return ch.counters > 0 && !ch.interactedThisTurn;
+      return (
+        !ch.abilityUsed ||
+        (card.name === "Chrollo" &&
+          ch.equips.some((e) => getCard(e.cardId).name === "Lesezeichen") &&
+          ch.extraMoves.length < 2)
+      );
+    });
+  }, [isSpectator, me, mySeat, view.players, view.chain, view.turnNumber]);
+
+  // Smart Auto-Pass (default): auto-passes reaction windows when player has NO playable Quick-Item or ready active ability
   useEffect(() => {
-    if (!autoPass) return;
+    if (autoPassMode === "off") return;
     if (!hasPriority || needsMyDraw || view.pendingChoice !== null || view.winner !== null) return;
     const isReactionOnly =
       !isMyTurn || (view.chain.length > 0 && view.consecutivePasses >= 1);
     if (!isReactionOnly) return;
+    if (autoPassMode === "smart" && hasPlayableReaction) return;
     const t = window.setTimeout(() => {
       onAction({ type: "PASS_PRIORITY" });
-    }, 180);
+    }, 160);
     return () => window.clearTimeout(t);
-  }, [autoPass, hasPriority, needsMyDraw, isMyTurn, view.chain.length, view.consecutivePasses, view.pendingChoice, view.winner, view.seq, onAction]);
+  }, [
+    autoPassMode,
+    hasPlayableReaction,
+    hasPriority,
+    needsMyDraw,
+    isMyTurn,
+    view.chain.length,
+    view.consecutivePasses,
+    view.pendingChoice,
+    view.winner,
+    view.seq,
+    onAction,
+  ]);
 
   // Automatic Web Audio SFX synced to game events (works for both own & opponent actions!)
   const prevLogLenRef = useRef<number>(view.log.length);
@@ -2605,15 +2675,26 @@ export function DuelArena({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setAutoPass((v) => !v)}
-                    title="Leere Reaktionsfenster automatisch überspringen"
+                    onClick={() =>
+                      setAutoPassMode((m) => (m === "smart" ? "always" : m === "always" ? "off" : "smart"))
+                    }
+                    title={
+                      autoPassMode === "smart"
+                        ? "Smart Auto-Pass (Standard): überspringt Reaktionsfenster automatisch, wenn du kein spielbares Quick-Item / keine aktive Fähigkeit hast"
+                        : autoPassMode === "always"
+                          ? "Immer Auto-Pass: überspringt alle Reaktionsfenster automatisch"
+                          : "Auto-Pass AUS (Bluff-Modus): fragt bei jedem Reaktionsfenster nach"
+                    }
                     className={`rounded-md px-2 py-0.5 text-[10px] font-bold border cursor-pointer ${
-                      autoPass
+                      autoPassMode === "smart"
                         ? "bg-emerald-600/30 border-emerald-400 text-emerald-200"
-                        : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
+                        : autoPassMode === "always"
+                          ? "bg-amber-600/30 border-amber-400 text-amber-200"
+                          : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
                     }`}
                   >
-                    ⚡ Auto-Pass: {autoPass ? "AN" : "AUS"}
+                    ⚡ Auto-Pass:{" "}
+                    {autoPassMode === "smart" ? "SMART" : autoPassMode === "always" ? "IMMER" : "AUS"}
                   </button>
                 </div>
 

@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.9",
+    title: "Smart Auto-Pass als Standard (Reaktionsfenster nur bei möglicher Reaktion)",
+    tag: "Komfort",
+    changes: [
+      "Neuer „⚡ Auto-Pass: SMART“-Standardmodus: Reaktionsfenster werden automatisch übersprungen, sobald du kein spielbares Quick-Item und keine einsatzbereite aktive Fähigkeit hast – keine unnötigen „Nicht reagieren“-Klicks mehr!",
+      "Per Klick auf den Button im Command Dock jederzeit umschaltbar zwischen SMART (Standard), IMMER (alle Reaktionen überspringen) und AUS (Bluff-Modus: fragt immer nach).",
+    ],
+  },
+  {
     version: "0.6.8",
     title: "Sensei Bot nutzt Tonpa statt Chelsea im Tutorial (sauberer K.O. + Flächenschaden!)",
     tag: "Bugfix",
