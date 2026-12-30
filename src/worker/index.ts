@@ -116,19 +116,79 @@ function maskEmail(email: string): string {
   return `${prefix}***@${domain}`;
 }
 
-async function sendBrevoResetEmail(
+async function sendResetEmail(
   env: Env,
   toEmail: string,
   username: string,
   code: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const safeUser = username.replace(/[<>&"]/g, "");
+  const subject = "Anime TCG Arena – Dein Passwort-Reset-Code";
+  const textContent = `Hallo ${username},\n\ndein 6-stelliger Passwort-Reset-Code für Anime TCG Arena lautet:\n\n${code}\n\nDer Code ist 15 Minuten gültig. Falls du keinen Reset angefordert hast, kannst du diese E-Mail einfach ignorieren.`;
+  const htmlContent = `
+        <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#0f172a;color:#e2e8f0;border-radius:16px;">
+          <h2 style="margin:0 0 8px;color:#fff;">Anime TCG Arena</h2>
+          <p style="margin:0 0 16px;color:#94a3b8;font-size:14px;">Hallo <strong>${safeUser}</strong>, hier ist dein Code zum Zurücksetzen deines Passworts:</p>
+          <div style="font-size:32px;font-weight:900;letter-spacing:8px;text-align:center;padding:16px;background:#1e293b;border:1px solid #6366f1;border-radius:12px;color:#a5b4fc;margin:16px 0;">
+            ${code}
+          </div>
+          <p style="margin:12px 0 0;color:#94a3b8;font-size:12px;">Dieser Code ist <strong>15 Minuten</strong> gültig. Falls du keinen Passwort-Reset angefordert hast, ignoriere diese Nachricht einfach.</p>
+        </div>
+      `;
+
+  // Primary: Google Apps Script Mail Webhook (sends directly via Google Gmail with genuine SPF/DKIM!)
+  const webhookUrl = (env.MAIL_WEBHOOK_URL || "").trim();
+  const webhookSecret = (env.MAIL_WEBHOOK_SECRET || "").trim();
+  if (webhookUrl) {
+    try {
+      const res = await fetch(webhookUrl, {
+        method: "POST",
+        redirect: "follow",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          secret: webhookSecret,
+          to: toEmail,
+          username,
+          subject,
+          text: textContent,
+          html: htmlContent,
+        }),
+      });
+      const rawText = await res.text().catch(() => "");
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: `Mail-Versand fehlgeschlagen (HTTP ${res.status}): ${rawText.slice(0, 140)}`,
+        };
+      }
+      try {
+        const parsed = JSON.parse(rawText) as { ok?: boolean; error?: string };
+        if (parsed && parsed.ok === false) {
+          return { ok: false, error: parsed.error || "Mail-Skript hat Versand abgelehnt." };
+        }
+      } catch {
+        // Non-JSON 200 OK response from Apps Script -> treat as success unless HTML login page
+        if (rawText.includes("ServiceLogin") || rawText.includes("accounts.google.com")) {
+          return {
+            ok: false,
+            error: "Google Apps Script Web-App ist nicht öffentlich freigegeben (Zugriff muss auf 'Jeder' stehen).",
+          };
+        }
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Mail-Webhook nicht erreichbar." };
+    }
+  }
+
+  // Optional Fallback: Brevo API (if custom domain is configured)
   const apiKey = (env.BREVO_API_KEY || "").trim();
   const senderEmail = (env.BREVO_SENDER_EMAIL || "").trim();
   const senderName = (env.BREVO_SENDER_NAME || "Anime TCG Arena").trim();
   if (!apiKey || !senderEmail) {
     return {
       ok: false,
-      error: "E-Mail-Versand ist auf dem Server noch nicht konfiguriert (BREVO_API_KEY / BREVO_SENDER_EMAIL fehlen).",
+      error: "E-Mail-Versand ist auf dem Server noch nicht konfiguriert (MAIL_WEBHOOK_URL fehlt).",
     };
   }
 
@@ -142,18 +202,9 @@ async function sendBrevoResetEmail(
     body: JSON.stringify({
       sender: { name: senderName, email: senderEmail },
       to: [{ email: toEmail, name: username }],
-      subject: "Anime TCG Arena – Dein Passwort-Reset-Code",
-      textContent: `Hallo ${username},\n\ndein 6-stelliger Passwort-Reset-Code für Anime TCG Arena lautet:\n\n${code}\n\nDer Code ist 15 Minuten gültig. Falls du keinen Reset angefordert hast, kannst du diese E-Mail einfach ignorieren.`,
-      htmlContent: `
-        <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#0f172a;color:#e2e8f0;border-radius:16px;">
-          <h2 style="margin:0 0 8px;color:#fff;">Anime TCG Arena</h2>
-          <p style="margin:0 0 16px;color:#94a3b8;font-size:14px;">Hallo <strong>${username.replace(/[<>&"]/g, "")}</strong>, hier ist dein Code zum Zurücksetzen deines Passworts:</p>
-          <div style="font-size:32px;font-weight:900;letter-spacing:8px;text-align:center;padding:16px;background:#1e293b;border:1px solid #6366f1;border-radius:12px;color:#a5b4fc;margin:16px 0;">
-            ${code}
-          </div>
-          <p style="margin:12px 0 0;color:#94a3b8;font-size:12px;">Dieser Code ist <strong>15 Minuten</strong> gültig. Falls du keinen Passwort-Reset angefordert hast, ignoriere diese Nachricht einfach.</p>
-        </div>
-      `,
+      subject,
+      textContent,
+      htmlContent,
     }),
   });
 
@@ -161,7 +212,7 @@ async function sendBrevoResetEmail(
     const errText = await res.text().catch(() => "");
     return {
       ok: false,
-      error: `E-Mail-Versand über Brevo fehlgeschlagen (${res.status}): ${errText.slice(0, 140)}`,
+      error: `E-Mail-Versand fehlgeschlagen (${res.status}): ${errText.slice(0, 140)}`,
     };
   }
   return { ok: true };
@@ -330,7 +381,7 @@ export default {
         if (!created.ok) {
           return jsonCors({ ok: false, error: created.error }, created.status);
         }
-        const sent = await sendBrevoResetEmail(env, created.email, created.username, created.code);
+        const sent = await sendResetEmail(env, created.email, created.username, created.code);
         if (!sent.ok) {
           return jsonCors({ ok: false, error: sent.error }, 502);
         }

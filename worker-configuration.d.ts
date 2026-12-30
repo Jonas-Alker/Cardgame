@@ -6,6 +6,8 @@ interface __BaseEnv_Env {
 	GAME_ROOM: DurableObjectNamespace<import("./src/worker/index").GameRoom>;
 	USER_ACCOUNT: DurableObjectNamespace<import("./src/worker/index").UserAccount>;
 	UPLOADS_DB: D1Database;
+	MAIL_WEBHOOK_URL?: string;
+	MAIL_WEBHOOK_SECRET?: string;
 	BREVO_API_KEY?: string;
 	BREVO_SENDER_EMAIL?: string;
 	BREVO_SENDER_NAME?: string;

@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.4.7",
+    title: "Passwort-Reset-Mails direkt via Google Apps Script",
+    tag: "Update",
+    changes: [
+      "Worker unterstützt jetzt direkt einen geschützten Google Apps Script Mail-Webhook (`MAIL_WEBHOOK_URL` + `MAIL_WEBHOOK_SECRET`) für zuverlässigen E-Mail-Versand mit echter Google-SPF/DKIM-Signatur ohne eigene Domain.",
+    ],
+  },
+  {
     version: "0.4.6",
     title: "Karten-Grafik-Checkliste im Upload-Fenster",
     tag: "Feature",
