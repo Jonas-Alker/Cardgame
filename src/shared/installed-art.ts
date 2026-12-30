@@ -1,4 +1,8 @@
+import { APP_VERSION, GIT_SHA } from "./version";
+
 declare const __INSTALLED_CARD_ARTS__: Record<string, string> | undefined;
+
+const ART_CACHE_KEY = encodeURIComponent(`${APP_VERSION}-${GIT_SHA}`);
 
 /**
  * Automatically generated at build time from `public/cards/*.{png,jpg,jpeg,webp}`.
@@ -7,9 +11,11 @@ declare const __INSTALLED_CARD_ARTS__: Record<string, string> | undefined;
 export const INSTALLED_CARD_ARTS: Record<string, string> =
   typeof __INSTALLED_CARD_ARTS__ !== "undefined" ? __INSTALLED_CARD_ARTS__ : {};
 
+export const CARD_BACK_URL = `./card-back.jpg?v=${ART_CACHE_KEY}`;
+
 export function getInstalledCardArtUrl(cardId: string): string | null {
   const filename = INSTALLED_CARD_ARTS[cardId];
-  return filename ? `./cards/${filename}` : null;
+  return filename ? `./cards/${filename}?v=${ART_CACHE_KEY}` : null;
 }
 
 export function normalizeCardArtKey(raw: string): string {

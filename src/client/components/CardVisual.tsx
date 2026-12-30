@@ -1,7 +1,7 @@
 import { useState, type DragEvent } from "react";
 import { getCard } from "../../shared/cards";
 import { isCharacterAbilityManuallyActivatable } from "../../shared/engine";
-import { getInstalledCardArtUrl } from "../../shared/installed-art";
+import { CARD_BACK_URL, getInstalledCardArtUrl } from "../../shared/installed-art";
 import type { BoardCharacter, CardDefinition } from "../../shared/types";
 import { ATTRIBUTE_STYLE, ITEM_STYLE, statusBadgeClass } from "../lib/theme";
 
@@ -59,7 +59,7 @@ export function DrawPileCard({
   const content = (
     <>
       <img
-        src="./card-back.jpg"
+        src={CARD_BACK_URL}
         alt={`${label} Rückseite`}
         className={`h-full w-full object-cover transition-opacity ${count > 0 ? "opacity-95 group-hover:opacity-100" : "opacity-25 grayscale"}`}
       />
@@ -121,7 +121,7 @@ export function HiddenHandCardBack({ deck }: { deck: "M" | "A" }) {
         isM ? "border-amber-400/60" : "border-sky-400/65"
       }`}
     >
-      <img src="./card-back.jpg" alt="" className="h-full w-full object-cover opacity-90" />
+      <img src={CARD_BACK_URL} alt="" className="h-full w-full object-cover opacity-90" />
       <span
         className={`absolute bottom-0.5 right-0.5 rounded px-0.5 text-[7px] font-black leading-tight ${
           isM ? "bg-amber-950/90 text-amber-200" : "bg-sky-950/90 text-sky-200"

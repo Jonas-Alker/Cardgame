@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.1",
+    title: "Sofortiges Cache-Busting für Karten-Grafiken",
+    tag: "Bugfix",
+    changes: [
+      "Kartenbilder und Kartenrückseite werden jetzt automatisch mit der aktuellen Build-Version (`?v=...`) geladen, sodass Browser & CDN beim Update sofort die neuen Vollbild-Karten (mit Namen & Text) statt alter gecachter Bilder anzeigen.",
+    ],
+  },
+  {
     version: "0.6.0",
     title: "Interaktives Tutorial-Duell, Deckbuilder-Tour & Vollbild-Karten (Option 1)",
     tag: "Großes Update",
