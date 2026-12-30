@@ -1,4 +1,7 @@
 import {
+  CheckCircle2,
+  Circle,
+  Clock,
   Download,
   Eye,
   FileImage,
@@ -10,7 +13,13 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { ALL_CARDS } from "../../shared/cards";
+import {
+  getInstalledCardArtUrl,
+  INSTALLED_CARD_ARTS,
+  normalizeCardArtKey,
+} from "../../shared/installed-art";
 import {
   CARD_UPLOAD_CHUNK_RAW_BYTES,
   CARD_UPLOAD_MAX_FILE_BYTES,
@@ -111,9 +120,57 @@ export function CardUploadsModal({ authToken, authUser, onClose }: CardUploadsMo
   const [query, setQuery] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [previewFile, setPreviewFile] = useState<UploadedCardFile | null>(null);
+  const [activeTab, setActiveTab] = useState<"uploads" | "checklist">("uploads");
+  const [checklistStatusFilter, setChecklistStatusFilter] = useState<"all" | "installed" | "uploaded" | "missing">("all");
+  const [checklistKindFilter, setChecklistKindFilter] = useState<"all" | "character" | "item">("all");
+  const [checklistQuery, setChecklistQuery] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const checklistRows = useMemo(() => {
+    const uploadedKeyMap = new Map<string, UploadedCardFile>();
+    for (const f of files) {
+      const k = normalizeCardArtKey(f.filename);
+      if (k && !uploadedKeyMap.has(k)) uploadedKeyMap.set(k, f);
+    }
+
+    return [...ALL_CARDS]
+      .sort((a, b) => a.name.localeCompare(b.name, "de"))
+      .map((card) => {
+        const installedFile = INSTALLED_CARD_ARTS[card.id] ?? null;
+        const installedUrl = getInstalledCardArtUrl(card.id);
+        const byId = uploadedKeyMap.get(normalizeCardArtKey(card.id));
+        const byName = uploadedKeyMap.get(normalizeCardArtKey(card.name));
+        const matchedUpload = byId ?? byName ?? null;
+        const status: "installed" | "uploaded" | "missing" = installedFile
+          ? "installed"
+          : matchedUpload
+            ? "uploaded"
+            : "missing";
+        return { card, status, installedFile, installedUrl, matchedUpload };
+      });
+  }, [files]);
+
+  const installedCount = useMemo(
+    () => checklistRows.filter((r) => r.status === "installed").length,
+    [checklistRows]
+  );
+  const uploadedPendingCount = useMemo(
+    () => checklistRows.filter((r) => r.status === "uploaded").length,
+    [checklistRows]
+  );
+  const missingCount = checklistRows.length - installedCount - uploadedPendingCount;
+
+  const filteredChecklist = useMemo(() => {
+    const q = checklistQuery.trim().toLowerCase();
+    return checklistRows.filter((r) => {
+      if (checklistStatusFilter !== "all" && r.status !== checklistStatusFilter) return false;
+      if (checklistKindFilter !== "all" && r.card.kind !== checklistKindFilter) return false;
+      if (q && !r.card.name.toLowerCase().includes(q) && !r.card.id.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [checklistRows, checklistStatusFilter, checklistKindFilter, checklistQuery]);
 
   const fetchList = useCallback(async () => {
     setLoading(true);
@@ -337,8 +394,176 @@ export function CardUploadsModal({ authToken, authUser, onClose }: CardUploadsMo
           </div>
         </div>
 
+        {/* Tabs: Uploads vs Built-in Graphics Checklist */}
+        <div className="grid grid-cols-2 border-b border-slate-800 bg-slate-950/60 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setActiveTab("uploads")}
+            className={`py-2.5 px-4 flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              activeTab === "uploads"
+                ? "bg-indigo-600/20 text-indigo-200 border-b-2 border-indigo-400"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <Upload className="h-3.5 w-3.5" /> Hochgeladene Dateien ({files.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("checklist")}
+            className={`py-2.5 px-4 flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              activeTab === "checklist"
+                ? "bg-emerald-600/20 text-emerald-200 border-b-2 border-emerald-400"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" /> Eingebaute Grafiken ({installedCount} / {ALL_CARDS.length})
+          </button>
+        </div>
+
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {activeTab === "checklist" ? (
+            <div className="space-y-4">
+              {/* Overall progress */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-white">
+                    Grafik-Fortschritt: {installedCount} von {ALL_CARDS.length} Karten fest eingebaut
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[11px]">
+                    <span className="text-emerald-300 font-bold">✅ Eingebaut: {installedCount}</span>
+                    <span className="text-amber-300 font-bold">📤 Hochgeladen: {uploadedPendingCount}</span>
+                    <span className="text-slate-400 font-bold">⬜ Fehlt noch: {missingCount}</span>
+                  </div>
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden flex">
+                  <div
+                    className="h-full bg-emerald-500 transition-all"
+                    style={{ width: `${(installedCount / Math.max(1, ALL_CARDS.length)) * 100}%` }}
+                  />
+                  <div
+                    className="h-full bg-amber-400 transition-all"
+                    style={{ width: `${(uploadedPendingCount / Math.max(1, ALL_CARDS.length)) * 100}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Sobald eine Grafik im Spiel unter <code className="text-slate-200">public/cards/&lt;cardId&gt;.(png|jpg|webp)</code> eingebaut ist, wechselt die Karte hier automatisch auf <strong className="text-emerald-300">Eingebaut</strong>.
+                </p>
+              </div>
+
+              {/* Filter Controls */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {(
+                  [
+                    ["all", `Alle (${ALL_CARDS.length})`],
+                    ["installed", `✅ Eingebaut (${installedCount})`],
+                    ["uploaded", `📤 Hochgeladen (${uploadedPendingCount})`],
+                    ["missing", `⬜ Fehlt noch (${missingCount})`],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setChecklistStatusFilter(key)}
+                    className={`rounded-lg border px-2.5 py-1 font-bold cursor-pointer ${
+                      checklistStatusFilter === key
+                        ? "border-indigo-400 bg-indigo-600 text-white"
+                        : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+
+                <select
+                  value={checklistKindFilter}
+                  onChange={(e) => setChecklistKindFilter(e.target.value as "all" | "character" | "item")}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+                >
+                  <option value="all">Alle Typen</option>
+                  <option value="character">Nur Charaktere</option>
+                  <option value="item">Nur Items</option>
+                </select>
+
+                <div className="relative ml-auto">
+                  <Search className="h-3.5 w-3.5 text-slate-500 absolute left-2.5 top-1.5" />
+                  <input
+                    type="text"
+                    value={checklistQuery}
+                    onChange={(e) => setChecklistQuery(e.target.value)}
+                    placeholder="Karte suchen..."
+                    className="rounded-lg border border-slate-700 bg-slate-950 pl-8 pr-2.5 py-1 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              {/* Card Checklist Rows */}
+              <div className="grid gap-2 sm:grid-cols-2 max-h-[50vh] overflow-y-auto pr-1">
+                {filteredChecklist.map(({ card, status, installedFile, installedUrl, matchedUpload }) => (
+                  <div
+                    key={card.id}
+                    className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-xs ${
+                      status === "installed"
+                        ? "border-emerald-500/45 bg-emerald-950/25"
+                        : status === "uploaded"
+                          ? "border-amber-500/45 bg-amber-950/20"
+                          : "border-slate-800 bg-slate-950/60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {installedUrl ? (
+                        <img
+                          src={installedUrl}
+                          alt={card.name}
+                          className="h-10 w-8 shrink-0 rounded object-cover border border-emerald-400/50"
+                        />
+                      ) : (
+                        <div className="h-10 w-8 shrink-0 rounded border border-slate-800 bg-slate-900 flex items-center justify-center">
+                          {status === "uploaded" ? (
+                            <Clock className="h-4 w-4 text-amber-400" />
+                          ) : (
+                            <Circle className="h-3.5 w-3.5 text-slate-600" />
+                          )}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate font-bold text-white">{card.name}</div>
+                        <div className="truncate text-[10px] text-slate-400">
+                          {card.kind === "character" ? `${card.anime} • ${card.attribute}` : `${card.itemType}-Item`}
+                          {" • "}
+                          <span className="font-mono text-slate-500">
+                            {installedFile || matchedUpload?.filename || `${card.id}.png`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold border ${
+                        status === "installed"
+                          ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                          : status === "uploaded"
+                            ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                            : "border-slate-700 bg-slate-900 text-slate-400"
+                      }`}
+                    >
+                      {status === "installed"
+                        ? "✅ Eingebaut"
+                        : status === "uploaded"
+                          ? "📤 Wartet"
+                          : "Fehlt"}
+                    </span>
+                  </div>
+                ))}
+                {filteredChecklist.length === 0 && (
+                  <div className="sm:col-span-2 py-8 text-center text-xs text-slate-500">
+                    Keine passenden Karten gefunden.
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+          <>
           {/* Storage meter */}
           <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-1.5 text-xs">
             <div className="flex items-center justify-between">
@@ -550,6 +775,8 @@ export function CardUploadsModal({ authToken, authUser, onClose }: CardUploadsMo
             <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-indigo-300">npm run pull:cards</code>{" "}
             ausführen – lädt alle Dateien inkl. Ordnerstruktur in <code className="font-mono text-slate-200">incoming-cards/</code> herunter.
           </div>
+          </>
+          )}
         </div>
       </div>
     </div>

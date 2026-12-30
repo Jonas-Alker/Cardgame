@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from "react";
 import { getCard } from "../../shared/cards";
 import { isCharacterAbilityManuallyActivatable } from "../../shared/engine";
+import { getInstalledCardArtUrl } from "../../shared/installed-art";
 import type { BoardCharacter, CardDefinition } from "../../shared/types";
 import { ATTRIBUTE_STYLE, ITEM_STYLE, statusBadgeClass } from "../lib/theme";
 
@@ -40,6 +41,7 @@ export function CardTile({
 }: CardTileProps) {
   const card = getCard(cardId);
   const [imgFailed, setImgFailed] = useState(false);
+  const artUrl = getInstalledCardArtUrl(card.id);
 
   const isChar = card.kind === "character";
   const origAttrStyle = isChar ? ATTRIBUTE_STYLE[card.attribute] : null;
@@ -86,10 +88,10 @@ export function CardTile({
         draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
       }`}
     >
-      {/* Optional custom artwork from /public/cards/<cardId>.png */}
-      {!imgFailed && (
+      {/* Optional custom artwork from /public/cards/<cardId>.(png|jpg|webp) */}
+      {artUrl && !imgFailed && (
         <img
-          src={`/cards/${card.id}.png`}
+          src={artUrl}
           alt=""
           onError={() => setImgFailed(true)}
           className="absolute inset-0 h-full w-full object-cover opacity-25 pointer-events-none"

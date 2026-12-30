@@ -1,4 +1,6 @@
 import { execSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -23,7 +25,20 @@ function resolveGitSha(): string {
   }
 }
 
+function scanInstalledCardArts(): Record<string, string> {
+  const dir = path.resolve(process.cwd(), "public", "cards");
+  const map: Record<string, string> = {};
+  if (!fs.existsSync(dir)) return map;
+  for (const entry of fs.readdirSync(dir)) {
+    if (!/\.(png|jpe?g|webp)$/i.test(entry)) continue;
+    const base = entry.replace(/\.(png|jpe?g|webp)$/i, "");
+    map[base] = entry;
+  }
+  return map;
+}
+
 const gitSha = resolveGitSha();
+const installedCardArts = scanInstalledCardArts();
 
 export default defineConfig({
   base: "./",
@@ -31,6 +46,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version),
     __BUILD_ID__: JSON.stringify(buildId),
     __GIT_SHA__: JSON.stringify(gitSha),
+    __INSTALLED_CARD_ARTS__: JSON.stringify(installedCardArts),
   },
   plugins: [react(), tailwindcss(), cloudflare()],
 });

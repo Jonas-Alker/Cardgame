@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.4.6",
+    title: "Karten-Grafik-Checkliste im Upload-Fenster",
+    tag: "Feature",
+    changes: [
+      "Neuer Tab „✅ Eingebaute Grafiken“ im Karten-Upload-Fenster: zeigt automatisch für alle Karten im Spiel an, welche Grafiken bereits eingebaut sind, welche hochgeladen auf den Einbau warten und welche noch fehlen (inkl. Filter, Suche & Thumbnail-Vorschau).",
+      "Karten-Artwork-Erkennung automatisch aus `public/cards/` (unterstützt PNG, JPG, JPEG und WEBP ohne unnötige 404-Anfragen).",
+    ],
+  },
+  {
     version: "0.4.5",
     title: "Passwort-Reset per E-Mail (Brevo)",
     tag: "Feature",
