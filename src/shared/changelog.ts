@@ -7,6 +7,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.2",
+    title: "Tiefes 3-Runden-Tutorial mit Spielfeld-Intro & Live-Highlights",
+    tag: "Feature",
+    changes: [
+      "Neues Spielfeld-Intro-Modal im Vordergrund direkt beim Start des Tutorials: erklärt kompakt LP, 4 Charakter- & 3 Item-Zonen, M-/A-Deck und das rechte Command Dock, bevor der erste Schritt beginnt.",
+      "Fest geskriptete Züge für die ersten 3 Runden (Zug 1–6) für Spieler & Sensei Bot: Noelle (Gratisbeschwörung), Wendy (60-HP-Budget), Meer (Perma), Samehada (Equip), Sekke (Schild), Chelsea (Vergiftung), Noelles aktive Fähigkeit (Valkyrie Dress), Kisame, Kampf & K.O., Das Herz der Karten & Juvia.",
+      "Live-Spotlight-Highlights (gold-pulsierend + „👆“-Marker) direkt auf den exakten Buttons, Handkarten, Zonen, Fähigkeiten, Moves und Gegner-Zielen, die als Nächstes gedrückt oder gezogen werden sollen.",
+    ],
+  },
+  {
     version: "0.6.1",
     title: "Sofortiges Cache-Busting für Karten-Grafiken",
     tag: "Bugfix",

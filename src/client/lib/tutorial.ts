@@ -8,6 +8,7 @@ import {
   startMatch,
 } from "../../shared/engine";
 import type {
+  Attribute,
   CardInstance,
   ClientGameView,
   DeckList,
@@ -16,15 +17,47 @@ import type {
   PlayerSeat,
 } from "../../shared/types";
 
+export interface TutorialHighlight {
+  button?:
+    | "mulligan_keep"
+    | "starter_self"
+    | "attr_confirm"
+    | "draw_pile"
+    | "phase_battle"
+    | "phase_end"
+    | "pass_priority"
+    | "ability_btn"
+    | "move_btn"
+    | "direct_attack"
+    | "choice_option";
+  handCardId?: string;
+  myCharZone?: number;
+  myItemZone?: number;
+  oppCharZone?: number;
+  attrs?: Attribute[];
+  preferredChoiceMatch?: string;
+  preferredMoveIndex?: number;
+  pointerLabel?: string;
+}
+
+export interface TutorialUiContext {
+  pendingKind?: "SUMMON" | "PLAY_ITEM" | "USE_MOVE" | "SWAP_CHAR" | null;
+  pendingCardId?: string | null;
+  selectedBoardChar?: { seat: PlayerSeat; zone: number } | null;
+  pickedAttrs?: Attribute[];
+}
+
 export interface TutorialCoachStep {
   step: number;
   totalSteps: number;
+  roundLabel: string;
   badge: string;
   title: string;
   body: string;
   task: string;
   tip?: string;
   completed?: boolean;
+  highlight?: TutorialHighlight;
 }
 
 function addLegalCopies(target: string[], name: string, count: number) {
@@ -128,8 +161,8 @@ const BOT_TUTORIAL_DECK = buildTutorialDeck(
 );
 
 /**
- * Reorders a player's combined hand+deck so desired cards appear in the opening hand
- * and right on top of the draw pile for a smooth, predictable tutorial experience.
+ * Reorders a player's combined hand+deck so the opening hand and the next draws
+ * across Rounds 1-3 are 100% deterministic for both the player and Sensei Bot.
  */
 function arrangeOpeningCards(
   hand: CardInstance[],
@@ -182,37 +215,48 @@ export function createTutorialGameState(playerName: string, playerAvatar: string
 
   startMatch(state);
 
-  // Stack curated illustrated cards so the player sees crisp artworks & learns every rule smoothly
+  // Scripted Player (Seat 0) hand + exact draws for Rounds 1–3:
+  // Opening M: Noelle (90, Wasser), Wendy (60, Wind), Meer (Perma), Das Herz der Karten (Normal)
+  // Opening A: Redirect (Equip – works on Noelle!)
+  // Turn 1 A-draw: Umwandlung (Quick)
+  // Turn 3 M+A draw: Kisame (90, Wasser) + Samehada (Equip – Kisame + Meer + Samehada combo!)
+  // Turn 5 M+A draw: Juvia (80, Wasser) + Fanservice (Quick)
+  // Turn 7 M+A draw: Kansou + Jutsu des Tausches
   arrangeOpeningCards(
     state.players[0].handM,
     state.players[0].mainDeck,
     ["char-noelle", "char-wendy", "item-meer", "item-das-herz-der-karten"],
-    ["char-kisame", "char-juvia", "item-kansou", "item-zeitsprung"]
+    ["char-kisame", "char-juvia", "item-kansou", "item-zeitsprung", "char-noelle"]
   );
   arrangeOpeningCards(
     state.players[0].handA,
     state.players[0].equipDeck,
-    ["item-samehada"],
-    ["item-umwandlung", "item-redirect", "item-fanservice"]
+    ["item-redirect"],
+    ["item-umwandlung", "item-samehada", "item-fanservice", "item-jutsu-des-tausches"]
   );
 
+  // Scripted Sensei Bot (Seat 1) hand + exact draws for Rounds 1–3:
+  // Opening M: Sekke (80, Metall), Chelsea (60, Gift), Sakatoki, Komm in meinen Orden!
+  // Opening A: Cross Tail (Quick)
+  // Turn 2 M+A draw: Gajeel (90, Metall) + Redirect (Equip)
+  // Turn 4 M+A draw: Franky (80, Metall) + Umwandlung (Quick)
+  // Turn 6 M+A draw: Chelsea (60, Gift) + Fanservice (Quick)
   arrangeOpeningCards(
     state.players[1].handM,
     state.players[1].mainDeck,
     ["char-sekke", "char-chelsea", "item-sakatoki", "item-komm-in-meinen-orden"],
-    ["char-gajeel", "char-franky", "item-kansou"]
+    ["char-gajeel", "char-franky", "char-chelsea", "item-kansou"]
   );
   arrangeOpeningCards(
     state.players[1].handA,
     state.players[1].equipDeck,
     ["item-cross-tail"],
-    ["item-umwandlung", "item-redirect"]
+    ["item-redirect", "item-umwandlung", "item-fanservice"]
   );
 
-  // Ensure the player gets to choose who starts in Setup Step 2
   state.starterChooserSeat = 0;
 
-  // Sensei Bot keeps its opening hand immediately so the player doesn't have to wait
+  // Sensei Bot keeps its opening hand immediately
   applyAction(state, 1, { type: "MULLIGAN", keep: true });
 
   return state;
@@ -220,7 +264,7 @@ export function createTutorialGameState(playerName: string, playerAvatar: string
 
 /**
  * Applies a player action in Tutorial mode and keeps the Setup Starter coin-flip deterministic
- * so the player always gets to choose who goes first in Step 2.
+ * so the player always chooses who goes first in Step 2.
  */
 export function applyTutorialPlayerAction(
   state: GameState,
@@ -235,7 +279,8 @@ export function applyTutorialPlayerAction(
 }
 
 /**
- * Decides the next single legal action for Sensei Bot (Seat 1), or null if it's Seat 0's turn.
+ * Scripted & smart Sensei Bot AI (Seat 1) for Rounds 1–3 (and free practice afterwards).
+ * Guarantees realistic showcase of summons, shields, status effects, and attacks without stalling.
  */
 export function computeTutorialBotAction(state: GameState): GameAction | null {
   if (state.phase === "GAME_OVER" || state.phase === "WAITING") return null;
@@ -284,7 +329,7 @@ export function computeTutorialBotAction(state: GameState): GameAction | null {
   // 3. Only act when Bot holds priority
   if (state.prioritySeat !== 1) return null;
 
-  // 4. Reaction / chain window on human's turn -> pass cleanly so player keeps control
+  // 4. Reaction / chain window on human's turn -> pass cleanly so player keeps flow
   if (state.activeSeat !== 1) {
     return { type: "PASS_PRIORITY" };
   }
@@ -300,43 +345,82 @@ export function computeTutorialBotAction(state: GameState): GameAction | null {
     return { type: "PASS_PRIORITY" };
   }
 
-  // 7. Bot's MAIN phase: summon up to 2 characters using free summon or 60 HP budget
+  // 7. Bot's MAIN phase (scripted priority for Rounds 1–3!)
   if (state.phase === "MAIN") {
     const botCharCount = bot.characters.filter(Boolean).length;
     const emptyZone = bot.characters.findIndex((c) => c === null);
 
-    if (botCharCount < 2 && emptyZone !== -1 && !bot.cannotSummonThisTurn) {
-      // Try Free Summon first (matching chosen attributes)
-      if (!bot.freeSummonUsed) {
-        const freeCandidate = bot.handM.find((inst) => {
-          const card = getCard(inst.cardId);
-          if (card.kind !== "character") return false;
-          const attrs = [card.attribute, ...card.secondaryAttributes];
-          return attrs.some((a) => bot.chosenAttributes.includes(a));
-        });
-        if (freeCandidate) {
+    if (emptyZone !== -1 && !bot.cannotSummonThisTurn) {
+      // Turn 2 (Round 1 Bot): Summon Sekke (free, Metall) AND Chelsea (60 HP allowance)
+      if (state.turnNumber === 2) {
+        if (!bot.freeSummonUsed) {
+          const sekke = bot.handM.find((c) => c.cardId === "char-sekke");
+          if (sekke) {
+            return {
+              type: "SUMMON_CHARACTER",
+              instanceId: sekke.instanceId,
+              zoneIndex: emptyZone,
+              useFreeSummon: true,
+            };
+          }
+        }
+        const chelsea = bot.handM.find((c) => c.cardId === "char-chelsea");
+        if (chelsea && bot.hpAllowanceRemaining >= 60) {
           return {
             type: "SUMMON_CHARACTER",
-            instanceId: freeCandidate.instanceId,
+            instanceId: chelsea.instanceId,
+            zoneIndex: emptyZone,
+            useFreeSummon: false,
+            hpPayments: [],
+          };
+        }
+      }
+
+      // Turn 4 (Round 2 Bot): Summon Gajeel (free, Metall)
+      if (state.turnNumber === 4 && !bot.freeSummonUsed) {
+        const gajeel = bot.handM.find((c) => c.cardId === "char-gajeel");
+        if (gajeel) {
+          return {
+            type: "SUMMON_CHARACTER",
+            instanceId: gajeel.instanceId,
             zoneIndex: emptyZone,
             useFreeSummon: true,
           };
         }
       }
 
-      // Otherwise try 60 HP allowance summon
-      const budgetCandidate = bot.handM.find((inst) => {
-        const card = getCharacterCard(inst.cardId);
-        return card !== null && card.hp <= bot.hpAllowanceRemaining;
-      });
-      if (budgetCandidate) {
-        return {
-          type: "SUMMON_CHARACTER",
-          instanceId: budgetCandidate.instanceId,
-          zoneIndex: emptyZone,
-          useFreeSummon: false,
-          hpPayments: [],
-        };
+      // General summon logic for Turn 6+ (max 2 chars on board to stay fun & beatable)
+      if (botCharCount < 2) {
+        if (!bot.freeSummonUsed) {
+          const freeCandidate = bot.handM.find((inst) => {
+            const card = getCard(inst.cardId);
+            if (card.kind !== "character") return false;
+            const attrs = [card.attribute, ...card.secondaryAttributes];
+            return attrs.some((a) => bot.chosenAttributes.includes(a));
+          });
+          if (freeCandidate) {
+            return {
+              type: "SUMMON_CHARACTER",
+              instanceId: freeCandidate.instanceId,
+              zoneIndex: emptyZone,
+              useFreeSummon: true,
+            };
+          }
+        }
+
+        const budgetCandidate = bot.handM.find((inst) => {
+          const card = getCharacterCard(inst.cardId);
+          return card !== null && card.hp <= bot.hpAllowanceRemaining;
+        });
+        if (budgetCandidate) {
+          return {
+            type: "SUMMON_CHARACTER",
+            instanceId: budgetCandidate.instanceId,
+            zoneIndex: emptyZone,
+            useFreeSummon: false,
+            hpPayments: [],
+          };
+        }
       }
     }
 
@@ -347,7 +431,7 @@ export function computeTutorialBotAction(state: GameState): GameAction | null {
     };
   }
 
-  // 8. Bot's BATTLE phase: use 1 move per unmoved character
+  // 8. Bot's BATTLE phase: showcase status effects (Chelsea poison) & shields (Sekke Cannon Ball) in Turn 2!
   if (state.phase === "BATTLE") {
     if (!bot.cannotUseMovesThisTurn) {
       for (let cz = 0; cz < bot.characters.length; cz++) {
@@ -359,7 +443,44 @@ export function computeTutorialBotAction(state: GameState): GameAction | null {
         const moves = getCharacterMoves(ch);
         if (moves.length === 0) continue;
 
-        // Prefer a damaging attack move if possible
+        // Turn 2 scripted Sekke: use Move 2 ("Sekke Magnum Cannon Ball" -> gains 🛡️1 Shield so player learns shields!)
+        if (state.turnNumber === 2 && ch.cardId === "char-sekke") {
+          const shieldIdx = moves.findIndex((m) => m.name.toLowerCase().includes("cannon"));
+          if (shieldIdx !== -1 && !ch.lockedMoveIndices.includes(shieldIdx)) {
+            return {
+              type: "USE_MOVE",
+              charZone: cz,
+              moveIndex: shieldIdx,
+              targetSeat: 1 as PlayerSeat,
+              targetZone: cz,
+            };
+          }
+        }
+
+        // Turn 2 scripted Chelsea: attack Noelle (forced by Redirect!) or Wendy so player sees Redirect + Poison!
+        if (state.turnNumber === 2 && ch.cardId === "char-chelsea") {
+          const redirectZone = human.characters.findIndex(
+            (hc) =>
+              hc !== null &&
+              hc.equips.some((e) => getCard(e.cardId).name === "Redirect") &&
+              !isCharacterUntargetable(state, 0, hc)
+          );
+          const fallbackZone = human.characters.findIndex(
+            (hc) => hc !== null && !isCharacterUntargetable(state, 0, hc)
+          );
+          const tZone = redirectZone !== -1 ? redirectZone : fallbackZone;
+          if (tZone !== -1) {
+            return {
+              type: "USE_MOVE",
+              charZone: cz,
+              moveIndex: 0,
+              targetSeat: 0 as PlayerSeat,
+              targetZone: tZone,
+            };
+          }
+        }
+
+        // Default Bot Battle AI
         let moveIdx = moves.findIndex((m, i) => m.isAttack && !ch.lockedMoveIndices.includes(i));
         if (moveIdx === -1) {
           moveIdx = moves.findIndex((_, i) => !ch.lockedMoveIndices.includes(i));
@@ -368,7 +489,6 @@ export function computeTutorialBotAction(state: GameState): GameAction | null {
 
         const chosenMove = moves[moveIdx];
         if (chosenMove.isAttack) {
-          // Find a valid targetable enemy character
           const targetZone = human.characters.findIndex(
             (hc) => hc !== null && !isCharacterUntargetable(state, 0, hc)
           );
@@ -416,214 +536,526 @@ export function computeTutorialBotAction(state: GameState): GameAction | null {
 }
 
 /**
- * Computes the live step-by-step Tutorial Coach guidance purely from the current ClientGameView.
+ * Computes deep, step-by-step Tutorial Coach guidance AND exact UI Spotlight Highlights
+ * across Setup + Rounds 1–3 (12 guided milestones).
  */
-export function getTutorialCoach(view: ClientGameView): TutorialCoachStep {
-  const totalSteps = 8;
+export function getTutorialCoach(
+  view: ClientGameView,
+  ui: TutorialUiContext = {}
+): TutorialCoachStep {
+  const totalSteps = 12;
   const me = view.players[0];
   const opp = view.players[1];
-  const myChars = me.characters.filter(Boolean);
-  const myItems = me.items.filter(Boolean);
+  const myChars = me.characters;
+  const myItems = me.items;
   const hasPriority = view.prioritySeat === 0;
+  const firstEmptyCharZone = myChars.findIndex((c) => c === null);
+  const firstEmptyItemZone = myItems.findIndex((it) => it === null);
+  const roundNum = Math.max(1, Math.ceil(view.turnNumber / 2));
 
+  // Game Over
   if (view.phase === "GAME_OVER") {
     return {
-      step: 8,
+      step: 12,
       totalSteps,
-      badge: "Abgeschlossen",
-      title: view.winner === 0 ? "🏆 Glückwunsch – Tutorial-Duell gewonnen!" : "🎓 Tutorial-Duell abgeschlossen!",
-      body: "Du kennst jetzt alle Grundmechaniken: Mulligan, Fokus-Attribute, Ziehstapel, Gratis- & HP-Beschwörung, Item-/Equip-Zonen, Battle Phase und die Reaktionskette.",
-      task: "Schau dir als Nächstes den Deckbuilder mit Kurz-Tour an oder starte direkt ein Online- / Solo-Duell!",
+      roundLabel: "Abschluss",
+      badge: "Tutorial geschafft",
+      title: view.winner === 0 ? "🏆 Sieg! Du beherrschst Anime TCG Arena!" : "🎓 Tutorial-Duell abgeschlossen!",
+      body: "Du hast alle Kernmechaniken selbst durchgespielt: Mulligan, Fokus-Attribute, Gratis- & 60-HP-Beschwörung, Perma- & Equip-Items, aktive Fähigkeiten, Schilde, Status-Effekte, K.O. → LP-Verlust und die LIFO-Reaktionskette.",
+      task: "Wechsle jetzt in die Deckbuilder-Tour oder starte direkt ein echtes Online- / Solo-Duell!",
       completed: true,
     };
   }
 
+  // STEP 1: Mulligan
   if (view.phase === "SETUP_MULLIGAN") {
     return {
       step: 1,
       totalSteps,
-      badge: "Schritt 1 / 8 • Starthand",
+      roundLabel: "Vorbereitung",
+      badge: "Schritt 1 / 12 • Starthand",
       title: "Starthand prüfen & Mulligan",
-      body: "Zu Spielbeginn ziehst du 4 Karten vom Main-Deck (Charaktere & M-Items) und 1 Karte vom A-Deck (Ausrüstungen & Quick-Items). Gefällt dir deine Hand nicht, kannst du einmalig einen Mulligan machen.",
-      task: "Klicke unten auf „✓ Hand behalten“ – Noelle, Wendy, Meer & Samehada sind eine starke Startkombi!",
-      tip: "Fahre mit der Maus über jede Karte, um im rechten Inspektor alle Moves & Effekte in Ruhe zu lesen.",
+      body: "Du startest mit 4 Main-Deck-Karten (Charaktere & M-Items) und 1 A-Deck-Karte (Ausrüstung / Quick-Item). Einmalig dürftest du alle Karten zurückmischen (Mulligan) – aber deine geskriptete Hand ist perfekt!",
+      task: "Klicke unten auf den golden markierten Button „✓ Hand behalten“.",
+      tip: "Deine Hand: Noelle (90 HP, Wasser), Wendy (60 HP, Wind), Meer (Perma), Das Herz der Karten & Redirect (Equip).",
+      highlight: { button: "mulligan_keep", pointerLabel: "👆 Hand behalten" },
     };
   }
 
+  // STEP 2: Starter choice
   if (view.phase === "SETUP_STARTER") {
     return {
       step: 2,
       totalSteps,
-      badge: "Schritt 2 / 8 • Zugreihenfolge",
+      roundLabel: "Vorbereitung",
+      badge: "Schritt 2 / 12 • Startspieler",
       title: "Wer beginnt das Duell?",
-      body: "Der Startspieler darf als Erstes sein Feld aufbauen, zieht im 1. Zug aber nur 1 A-Deck-Karte (keine M-Karte). Der zweite Spieler zieht ab seinem Zug von beiden Stapeln.",
-      task: "Klicke auf „Ich beginne“, damit du direkt deinen ersten Zug spielst.",
+      body: "Der Startspieler darf als Erstes sein Spielfeld aufbauen – dafür zieht er im 1. Zug nur 1 A-Karte (keine M-Karte) und hat im 1. Zug noch keine Battle-Phase.",
+      task: "Klicke auf „Ich beginne“, um Runde 1 zu eröffnen.",
+      highlight: { button: "starter_self", pointerLabel: "👆 Ich beginne" },
     };
   }
 
+  // STEP 3: Pick 2 focus attributes
   if (view.phase === "SETUP_ATTRIBUTES") {
+    const picked = ui.pickedAttrs ?? [];
+    const readyToConfirm = picked.length === 2;
     return {
       step: 3,
       totalSteps,
-      badge: "Schritt 3 / 8 • Fokus-Attribute",
-      title: "Wähle deine 2 Attribute",
-      body: "In jeder deiner Main-Phasen darfst du 1 Charakter deiner 2 gewählten Attribute völlig kostenlos beschwören (Gratisbeschwörung) – egal wie hoch seine HP sind!",
-      task: "Wähle „💧 Wasser“ und „🌪️ Wind“ (passend zu Noelle & Wendy) und klicke auf „✓ Attribute bestätigen“.",
+      roundLabel: "Vorbereitung",
+      badge: "Schritt 3 / 12 • Fokus-Attribute",
+      title: "Wähle deine 2 Gratis-Attribute",
+      body: "In JEDER deiner Main-Phasen darfst du 1 Charakter dieser 2 Attribute völlig kostenlos (ohne HP-Kosten!) beschwören. Für unser Tutorial-Deck sind 💧 Wasser (Noelle, Kisame, Juvia) & 🌪️ Wind (Wendy) ideal!",
+      task: readyToConfirm
+        ? "Perfekt! Klicke jetzt auf „✓ Attribute bestätigen“."
+        : "Klicke auf die markierten Attribute „💧 Wasser“ und „🌪️ Wind“.",
+      highlight: readyToConfirm
+        ? { button: "attr_confirm", pointerLabel: "👆 Bestätigen" }
+        : { attrs: ["Wasser", "Wind"], pointerLabel: "👆 Wählen" },
     };
   }
 
+  // Interactive Choice Modal (e.g. Samehada Equip target, Das Herz der Karten, etc.)
   if (view.pendingChoice && view.pendingChoice.seat === 0) {
+    const isEquipNoelle = view.pendingChoice.options.some((o) => o.label.includes("Noelle"));
     return {
-      step: 6,
+      step: view.turnNumber === 1 ? 7 : 11,
       totalSteps,
-      badge: "Karten-Auswahl",
+      roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+      badge: "Auswahlfenster",
       title: `Ziel wählen: ${view.pendingChoice.title}`,
-      body: "Manche Items & Ausrüstungen (wie Samehada) öffnen ein Auswahlfenster, sobald du sie auf eine Item-Zone legst.",
-      task: "Wähle im offenen Fenster einen deiner Charaktere aus, um den Effekt auszuführen.",
+      body: isEquipNoelle
+        ? "Equip-Items werden immer zuerst auf eine Item-Zone gelegt – und danach wählst du hier den Charakter aus, der ausgerüstet wird. Stirbt der Charakter später, wird das Equip mitzerstört!"
+        : "Wähle eine Option im offenen Fenster, um den Karteneffekt auszuführen.",
+      task: isEquipNoelle
+        ? "Klicke auf die golden markierte Option „Noelle“, um ihr Redirect anzulegen!"
+        : "Wähle die gewünschte Option im Fenster aus.",
+      highlight: {
+        button: "choice_option",
+        preferredChoiceMatch: isEquipNoelle ? "Noelle" : undefined,
+        pointerLabel: "👆 Auswählen",
+      },
     };
   }
 
-  if (view.chain.length > 0 && hasPriority) {
+  // Chain / Reaction Window when Player has priority
+  if (hasPriority && (view.chain.length > 0 || view.activeSeat !== 0)) {
+    const isBotAttack = view.activeSeat === 1 && view.chain.length > 0;
     return {
-      step: 7,
+      step: view.turnNumber <= 2 ? 8 : 10,
       totalSteps,
+      roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
       badge: "Reaktionskette (LIFO)",
-      title: "Auf eine Aktion reagieren oder auflösen",
-      body: "Immer wenn eine Karte oder ein Angriff gespielt wird, öffnet sich die Reaktionskette. Hier kannst du Quick-Items anketten (das zuletzt gespielte wirkt zuerst) – oder einfach passen.",
-      task: "Klicke rechts im Command Dock auf „Nicht reagieren / Kette auflösen“ (oder spiele ein Quick-Item aus deiner A-Hand).",
+      title: isBotAttack ? "⚡ Sensei Bot greift an – Reaktionsfenster!" : "⚡ Reaktionskette auflösen",
+      body: isBotAttack
+        ? "Immer wenn eine Karte oder ein Angriff gespielt wird, öffnet sich die LIFO-Reaktionskette (zuletzt gespielt wirkt zuerst). Du könntest hier ein Quick-Item (z. B. Umwandlung) anketten – oder einfach passieren lassen."
+        : "Eine Aktion liegt auf der Reaktionskette. Wenn du nichts weiter anketten möchtest, löse die Kette einfach auf.",
+      task: "Klicke rechts auf den golden markierten Button „✓ Nicht reagieren / Weiter“.",
+      tip: "In echten Duellen kannst du hier jederzeit mit Quick-Items aus der A-Hand kontern!",
+      highlight: { button: "pass_priority", pointerLabel: "👆 Weiter / Auflösen" },
     };
   }
 
-  // Player's Draw Phase (Turn 1 or later)
+  // DRAW PHASE (Player's turn 1, 3, 5)
   if (view.phase === "DRAW" && view.activeSeat === 0 && !view.drawStepCompleted) {
-    return {
-      step: 4,
-      totalSteps,
-      badge: "Schritt 4 / 8 • Draw Phase",
-      title: "Karten vom Stapel ziehen",
-      body:
-        view.turnNumber === 1
-          ? "In Zug 1 ziehst du als Startspieler 1 Karte vom A-Deck (blauer Stapel rechts). Ab Zug 2 ziehst du zusätzlich 1 Karte vom M-Deck (goldener Stapel)."
-          : "Zu Beginn deines Zuges ziehst du 1 M-Karte und (falls unter 3 A-Handkarten) 1 A-Karte.",
-      task: "Klicke rechts auf den grün leuchtenden Kartenstapel (oder auf den „Karten ziehen“-Button im Command Dock).",
-    };
+    if (view.turnNumber === 1) {
+      return {
+        step: 4,
+        totalSteps,
+        roundLabel: "Runde 1 • Zug 1",
+        badge: "Schritt 4 / 12 • Draw Phase",
+        title: "Erster Zug: 1 A-Deck-Karte ziehen",
+        body: "Als Startspieler ziehst du im 1. Zug 1 Karte vom blauen A-Deck (Quick-/Equip-Karten). Du ziehst gleich das Quick-Item „Umwandlung“!",
+        task: "Klicke auf deinen leuchtenden A-Deck Stapel rechts (oder den „Ziehen“-Button im Command Dock).",
+        highlight: { button: "draw_pile", pointerLabel: "👆 Ziehen!" },
+      };
+    }
+    if (view.turnNumber === 3) {
+      return {
+        step: 9,
+        totalSteps,
+        roundLabel: "Runde 2 • Zug 3",
+        badge: "Schritt 9 / 12 • Runde 2 Draw",
+        title: "Runde 2: M-Deck + A-Deck ziehen",
+        body: "Ab deinem 2. Zug ziehst du jede Runde 1 M-Karte + 1 A-Karte (bis max. 3 A-Handkarten). Du ziehst jetzt „Kisame“ (90 HP, Wasser) und sein Signatur-Schwert „Samehada“!",
+        task: "Klicke auf deinen leuchtenden Kartenstapel (oder „Karten ziehen“ rechts).",
+        highlight: { button: "draw_pile", pointerLabel: "👆 Ziehen!" },
+      };
+    }
+    if (view.turnNumber === 5) {
+      return {
+        step: 11,
+        totalSteps,
+        roundLabel: "Runde 3 • Zug 5",
+        badge: "Schritt 11 / 12 • Runde 3 Draw",
+        title: "Runde 3: Verstärkung ziehen!",
+        body: "Du ziehst jetzt „Juvia“ (80 HP, Wasser – profitiert direkt von deinem liegenden „Meer“!) und „Fanservice“.",
+        task: "Klicke auf deinen leuchtenden Kartenstapel, um Runde 3 zu starten.",
+        highlight: { button: "draw_pile", pointerLabel: "👆 Ziehen!" },
+      };
+    }
   }
 
-  // Turn 1 Main Phase – Summon first character
-  if (view.turnNumber === 1 && view.phase === "MAIN" && view.activeSeat === 0 && myChars.length === 0) {
-    return {
-      step: 5,
-      totalSteps,
-      badge: "Schritt 5 / 8 • Beschwören",
-      title: "Beschwöre deinen ersten Charakter",
-      body: "Pro Main-Phase hast du 2 Wege zum Beschwören: 1× Gratisbeschwörung (für deine 2 Attribute – z. B. Noelle mit 90 HP) UND 60 HP Beschwörungsbudget (z. B. Wendy mit 60 HP).",
-      task: "Ziehe Noelle (oder Wendy) aus deiner Main-Hand per Drag & Drop auf Zone 1 – oder klicke erst die Karte, dann die Zone.",
-      tip: "Du kannst danach sogar noch einen zweiten Charakter beschwören (Gratisbeschwörung + 60 HP Budget funktionieren zusammen!).",
-    };
-  }
-
-  // Turn 1 Main Phase – Play an Item or Equip
-  if (view.turnNumber === 1 && view.phase === "MAIN" && view.activeSeat === 0 && myItems.length === 0) {
-    return {
-      step: 6,
-      totalSteps,
-      badge: "Schritt 6 / 8 • Items & Ausrüstung",
-      title: "Spiele ein Item oder rüste einen Charakter aus",
-      body: "Items (wie „Meer“ aus der Main-Hand oder das Equip „Samehada“ aus der A-Hand) ziehst du zuerst in eine deiner 3 Item-Zonen. Bei Equips wählst du danach den Charakter aus.",
-      task: "Ziehe „Meer“ oder „Samehada“ auf Item 1 – oder beende deinen ersten Zug rechts im Command Dock!",
-      tip: "Du kannst zusätzlich noch deinen zweiten Charakter (z. B. Wendy für 60 HP) aufs Feld legen.",
-    };
-  }
-
-  // Turn 1 Main Phase after Char + Item placed -> End Turn (no Battle Phase on Turn 1!)
+  // ==================== ROUND 1 / TURN 1 (SETUP BOARD) ====================
   if (view.turnNumber === 1 && view.phase === "MAIN" && view.activeSeat === 0) {
-    return {
-      step: 6,
-      totalSteps,
-      badge: "Schritt 6 / 8 • Erster Zug fertig",
-      title: "Zug 1 beenden (noch keine Battle Phase)",
-      body: "Stark! Dein Feld steht. Da im allerersten Spielzug (Zug 1) noch nicht angegriffen werden darf, geht es nach der Main Phase direkt weiter zu Sensei Bot.",
-      task: "Klicke rechts im Command Dock auf „Zug beenden“ – danach ist Sensei Bot dran, und in deinem nächsten Zug geht's in die Battle Phase!",
-    };
-  }
+    const hasNoelleInHand = (me.handM ?? []).some((c) => c.cardId === "char-noelle");
+    const hasWendyInHand = (me.handM ?? []).some((c) => c.cardId === "char-wendy");
+    const hasMeerInHand = (me.handM ?? []).some((c) => c.cardId === "item-meer");
+    const hasRedirectInHand = (me.handA ?? []).some((c) => c.cardId === "item-redirect");
 
-  // Turn 3 Main Phase -> guide player into Battle Phase!
-  if (view.turnNumber === 3 && view.phase === "MAIN" && view.activeSeat === 0) {
-    return {
-      step: 7,
-      totalSteps,
-      badge: "Schritt 7 / 8 • Kampfbereit",
-      title: "Ab in die Battle Phase!",
-      body: "Ab Zug 2 gibt es in jedem Zug die Battle Phase. Beschwöre gern noch einen Charakter (z. B. Kisame) oder wechsle direkt in den Kampf!",
-      task: "Klicke rechts im Command Dock auf „⚔️ Zur Battle Phase“.",
-    };
-  }
+    // Step 5: Summon Noelle via Free Summon
+    if (hasNoelleInHand && !me.freeSummonUsed && firstEmptyCharZone !== -1) {
+      const selectedNoelle = ui.pendingKind === "SUMMON" && ui.pendingCardId === "char-noelle";
+      return {
+        step: 5,
+        totalSteps,
+        roundLabel: "Runde 1 • Zug 1",
+        badge: "Schritt 5 / 12 • Gratisbeschwörung",
+        title: "Noelle kostenlos beschwören (90 HP!)",
+        body: "Noelle hat 90 HP – eigentlich mehr als dein 60-HP-Budget. Aber weil du 💧 Wasser gewählt hast, kannst du sie mit deiner 1× Gratisbeschwörung pro Zug völlig kostenlos aufs Feld legen!",
+        task: selectedNoelle
+          ? `Super! Klicke jetzt auf die markierte Charakter-Zone ${firstEmptyCharZone + 1}!`
+          : `Ziehe „Noelle“ aus deiner Main-Hand per Drag & Drop auf Zone ${firstEmptyCharZone + 1} (oder klicke erst Noelle, dann Zone ${firstEmptyCharZone + 1}).`,
+        highlight: selectedNoelle
+          ? { myCharZone: firstEmptyCharZone, pointerLabel: "👆 Hier ablegen!" }
+          : { handCardId: "char-noelle", myCharZone: firstEmptyCharZone, pointerLabel: "👆 Gratis beschwören!" },
+      };
+    }
 
-  // Player's Battle Phase
-  if (view.phase === "BATTLE" && view.activeSeat === 0) {
-    const canMoveAny = myChars.some((c) => c && !c.movedThisTurn);
-    if (canMoveAny) {
+    // Step 6: Summon Wendy via 60 HP Allowance
+    if (hasWendyInHand && me.hpAllowanceRemaining >= 60 && firstEmptyCharZone !== -1) {
+      const selectedWendy = ui.pendingKind === "SUMMON" && ui.pendingCardId === "char-wendy";
+      return {
+        step: 6,
+        totalSteps,
+        roundLabel: "Runde 1 • Zug 1",
+        badge: "Schritt 6 / 12 • 60-HP-Budget",
+        title: "Zweiter Charakter mit dem 60-HP-Budget!",
+        body: "Zusätzlich zur Gratisbeschwörung bekommst du JEDEN Zug 60 HP Beschwörungsbudget. Wendy hat genau 60 HP – damit legst du im selben Zug noch einen zweiten Charakter (mit Heilmagie!) aufs Feld!",
+        task: selectedWendy
+          ? `Klicke jetzt auf Zone ${firstEmptyCharZone + 1}, um Wendy zu beschwören!`
+          : `Ziehe „Wendy“ (60 HP) aus deiner Main-Hand auf Zone ${firstEmptyCharZone + 1}.`,
+        tip: "Für Charaktere über 60 HP (wenn Gratis verbraucht ist) kannst du fehlende HP von eigenen Feld-Charakteren bezahlen.",
+        highlight: selectedWendy
+          ? { myCharZone: firstEmptyCharZone, pointerLabel: "👆 Hier ablegen!" }
+          : { handCardId: "char-wendy", myCharZone: firstEmptyCharZone, pointerLabel: "👆 60 HP Budget!" },
+      };
+    }
+
+    // Step 7a: Play Perma-Item Meer
+    if (hasMeerInHand && firstEmptyItemZone !== -1) {
+      const selectedMeer = ui.pendingKind === "PLAY_ITEM" && ui.pendingCardId === "item-meer";
       return {
         step: 7,
         totalSteps,
-        badge: "Schritt 7 / 8 • Battle Phase",
-        title: "Einen Move oder Angriff ausführen",
-        body:
-          opp.characters.filter(Boolean).length === 0
-            ? "Jeder Charakter darf pro Battle Phase 1 Move nutzen. Da Sensei Bot keinen Charakter auf dem Feld hat, trifft ein Angriff direkt seine 6 Lebenspunkte (LP)!"
-            : "Jeder Charakter darf pro Battle Phase 1 Move nutzen. Sinken die HP eines gegnerischen Charakters auf 0, wird er zerstört und der Gegner verliert 1 LP!",
-        task: "Klicke auf einen grün markierten Charakter auf deinem Feld → wähle rechts seinen Move → bestätige das Ziel.",
+        roundLabel: "Runde 1 • Zug 1",
+        badge: "Schritt 7 / 12 • Perma-Item",
+        title: "Perma-Item „Meer“ ausspielen",
+        body: "Perma-Items bleiben dauerhaft in einer deiner 3 Item-Zonen liegen. „Meer“ macht Noelle während Valkyrie Dress unaufhaltbar – und Juvia später komplett unangreifbar!",
+        task: selectedMeer
+          ? `Klicke jetzt auf Item-Zone ${firstEmptyItemZone + 1}!`
+          : `Ziehe „Meer“ aus deiner Main-Hand auf Item ${firstEmptyItemZone + 1}.`,
+        highlight: selectedMeer
+          ? { myItemZone: firstEmptyItemZone, pointerLabel: "👆 Auf Item-Zone!" }
+          : { handCardId: "item-meer", myItemZone: firstEmptyItemZone, pointerLabel: "👆 Spielen!" },
       };
     }
+
+    // Step 7b: Play Equip-Item Redirect from A-Hand (equips onto Noelle to protect Wendy!)
+    if (hasRedirectInHand && firstEmptyItemZone !== -1 && myChars.some(Boolean)) {
+      const selectedRedirect = ui.pendingKind === "PLAY_ITEM" && ui.pendingCardId === "item-redirect";
+      return {
+        step: 7,
+        totalSteps,
+        roundLabel: "Runde 1 • Zug 1",
+        badge: "Schritt 7 / 12 • Equip-Item",
+        title: "Ausrüstung „Redirect“ anlegen",
+        body: "Ausrüstungen aus deiner blauen A-Hand legst du IMMER zuerst auf eine freie Item-Zone – danach wählst du den Charakter aus. „Redirect“ auf Noelle zwingt gegnerische Angriffe auf deine tankige 90-HP-Noelle!",
+        task: selectedRedirect
+          ? `Klicke jetzt auf Item-Zone ${firstEmptyItemZone + 1} (danach wählst du Noelle)!`
+          : `Ziehe „Redirect“ aus deiner A-Hand auf Item ${firstEmptyItemZone + 1}.`,
+        highlight: selectedRedirect
+          ? { myItemZone: firstEmptyItemZone, pointerLabel: "👆 Zuerst hier!" }
+          : { handCardId: "item-redirect", myItemZone: firstEmptyItemZone, pointerLabel: "👆 Ausrüsten!" },
+      };
+    }
+
+    // End Turn 1
     return {
-      step: 7,
+      step: 8,
       totalSteps,
-      badge: "Schritt 7 / 8 • Zug beenden",
-      title: "Alle Moves ausgeführt!",
-      body: "Deine Charaktere haben in dieser Runde bereits gehandelt. In der End Phase gilt das Handlimit von max. 5 M-Karten.",
-      task: "Klicke rechts auf „Zug beenden“!",
+      roundLabel: "Runde 1 • Zug 1",
+      badge: "Schritt 8 / 12 • Zug 1 beenden",
+      title: "Perfekter Start! Jetzt Zug 1 beenden",
+      body: "Dein Feld steht (Noelle + Wendy + Meer + Redirect). Weil der Startspieler im 1. Zug noch nicht angreift, beenden wir jetzt Zug 1 – danach ist Sensei Bot dran!",
+      task: "Klicke rechts auf den markierten Button „Zug beenden →“.",
+      highlight: { button: "phase_end", pointerLabel: "👆 Zug beenden" },
     };
   }
 
-  // Player's End Phase
+  // ==================== ROUND 1 / TURN 2 (SENSEI BOT) ====================
+  if (view.turnNumber === 2 && view.activeSeat === 1) {
+    return {
+      step: 8,
+      totalSteps,
+      roundLabel: "Runde 1 • Zug 2",
+      badge: "Schritt 8 / 12 • Gegnerzug",
+      title: "🤖 Sensei Bot ist am Zug!",
+      body: "Schau genau hin: Sensei Bot beschwört Sekke (erhält 🛡️1 Schild!) und Chelsea (muss wegen Redirect deine Noelle angreifen und vergiftet sie!). Gleich in Runde 2 schlägst du zurück!",
+      task: "Einen Moment – Sensei Bot führt seinen Zug aus...",
+    };
+  }
+
+  // ==================== ROUND 2 / TURN 3 (ABILITY + KISAME + BATTLE!) ====================
+  if (view.turnNumber === 3 && view.phase === "MAIN" && view.activeSeat === 0) {
+    const noelleZone = myChars.findIndex((c) => c !== null && c.cardId === "char-noelle");
+    const noelleObj = noelleZone !== -1 ? myChars[noelleZone] : null;
+    const hasKisameInHand = (me.handM ?? []).some((c) => c.cardId === "char-kisame");
+
+    // Step 9a: Activate Noelle's Active Ability (Valkyrie Dress)!
+    if (noelleObj && !noelleObj.abilityUsed && !noelleObj.abilityDisabled) {
+      const noelleSelected =
+        ui.selectedBoardChar?.seat === 0 && ui.selectedBoardChar?.zone === noelleZone;
+      return {
+        step: 9,
+        totalSteps,
+        roundLabel: "Runde 2 • Zug 3",
+        badge: "Schritt 9 / 12 • Aktive Fähigkeit",
+        title: "Aktiviere Noelles Fähigkeit: Valkyrie Dress!",
+        body: "Viele Charaktere haben eine aktive Fähigkeit (1× pro Spiel). Valkyrie Dress gibt Noelle +10 Schaden für 2 Runden – und dank deinem „Meer“ wird sie dadurch sogar UNAUFHALTBAR!",
+        task: noelleSelected
+          ? "Klicke jetzt rechts in der Sidebar auf den golden markierten Button „✨ Fähigkeit: Valkyrie Dress“!"
+          : `Klicke auf deine „Noelle“ auf Zone ${noelleZone + 1}, um ihre Aktionen rechts zu öffnen.`,
+        highlight: noelleSelected
+          ? { button: "ability_btn", pointerLabel: "👆 Aktivieren!" }
+          : { myCharZone: noelleZone, pointerLabel: "👆 Noelle klicken!" },
+      };
+    }
+
+    // Step 9b: Free-Summon Kisame!
+    if (hasKisameInHand && !me.freeSummonUsed && firstEmptyCharZone !== -1) {
+      const selectedKisame = ui.pendingKind === "SUMMON" && ui.pendingCardId === "char-kisame";
+      return {
+        step: 9,
+        totalSteps,
+        roundLabel: "Runde 2 • Zug 3",
+        badge: "Schritt 9 / 12 • Verstärkung",
+        title: "Kisame (90 HP) gratis beschwören!",
+        body: "Jeden Zug erneuert sich deine Gratisbeschwörung! Da Kisame das Attribut 💧 Wasser hat, kommt er mit 90 HP gratis aufs Feld.",
+        task: selectedKisame
+          ? `Klicke auf Zone ${firstEmptyCharZone + 1}, um Kisame zu beschwören!`
+          : `Ziehe „Kisame“ aus deiner Hand auf Zone ${firstEmptyCharZone + 1}.`,
+        highlight: selectedKisame
+          ? { myCharZone: firstEmptyCharZone, pointerLabel: "👆 Hier ablegen!" }
+          : { handCardId: "char-kisame", myCharZone: firstEmptyCharZone, pointerLabel: "👆 Gratis beschwören!" },
+      };
+    }
+
+    // Step 10a: Enter Battle Phase!
+    return {
+      step: 10,
+      totalSteps,
+      roundLabel: "Runde 2 • Zug 3",
+      badge: "Schritt 10 / 12 • Battle Phase",
+      title: "Ab in die Battle-Phase – Gegenschlag!",
+      body: "Noelle ist gebufft (👗Valk), Kisame ist kampfbereit und Wendy kann ihre Vergiftung heilen oder Flächenschaden machen!",
+      task: "Klicke rechts auf den golden markierten Button „⚔️ Battle-Phase“!",
+      highlight: { button: "phase_battle", pointerLabel: "👆 In den Kampf!" },
+    };
+  }
+
+  // ==================== BATTLE PHASE GUIDANCE (ROUNDS 2 & 3) ====================
+  if (view.phase === "BATTLE" && view.activeSeat === 0 && view.turnNumber <= 6) {
+    const unmovedZone = myChars.findIndex(
+      (c) =>
+        c !== null &&
+        !c.movedThisTurn &&
+        !c.statuses.includes("Schlaf") &&
+        !c.statuses.includes("Vereisung") &&
+        !c.statuses.includes("Gesperrt")
+    );
+    const enemyChelseaZone = opp.characters.findIndex((c) => c !== null && c.cardId === "char-chelsea");
+    const firstEnemyZone = opp.characters.findIndex((c) => c !== null);
+    const recommendedTarget = enemyChelseaZone !== -1 ? enemyChelseaZone : firstEnemyZone;
+    const isRound2 = view.turnNumber <= 4;
+
+    if (unmovedZone !== -1) {
+      const attacker = myChars[unmovedZone]!;
+      const attackerName = getCard(attacker.cardId).name;
+      const isSelected =
+        ui.selectedBoardChar?.seat === 0 && ui.selectedBoardChar?.zone === unmovedZone;
+
+      // Substep C: Move chosen -> pick target (or Direct Attack!)
+      if (ui.pendingKind === "USE_MOVE") {
+        if (recommendedTarget !== -1) {
+          const targetName = getCard(opp.characters[recommendedTarget]!.cardId).name;
+          return {
+            step: isRound2 ? 10 : 12,
+            totalSteps,
+            roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+            badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Ziel wählen`,
+            title: `Greife ${targetName} an!`,
+            body:
+              targetName === "Chelsea"
+                ? "Sinken die HP eines gegnerischen Charakters auf 0, wird er zerstört – und der Gegner verliert sofort 1 Lebenspunkt (❤️ LP)!"
+                : "Ein Treffer auf einen Charakter mit 🛡️ Schild bricht zuerst den Schild; danach gehen die HP runter!",
+            task: `Klicke oben auf den markierten Gegner „${targetName}“!`,
+            highlight: { oppCharZone: recommendedTarget, pointerLabel: "🎯 Angreifen!" },
+          };
+        }
+        return {
+          step: isRound2 ? 10 : 12,
+          totalSteps,
+          roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+          badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Direktangriff`,
+          title: "💥 Freie Bahn – Direkter Angriff auf LP!",
+          body: "Sensei Bot hat keinen Charakter mehr auf dem Feld! Jeder direkte Angriff zieht sofort 1 Lebenspunkt (❤️ LP) ab. Bei 0 LP gewinnst du!",
+          task: "Klicke rechts auf den markierten Button „💥 Direkter Angriff“!",
+          highlight: { button: "direct_attack", pointerLabel: "💥 Direktangriff!" },
+        };
+      }
+
+      // Substep B: Character selected -> click a Move in right sidebar!
+      if (isSelected) {
+        const isWendyPoisoned = attacker.cardId === "char-wendy" && attacker.statuses.includes("Vergiftung");
+        return {
+          step: isRound2 ? 10 : 12,
+          totalSteps,
+          roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+          badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Move wählen`,
+          title: `Wähle einen Move für ${attackerName}`,
+          body: isWendyPoisoned
+            ? "Wendy ist vergiftet! Mit „Tenryu no Hoko“ macht sie 30 DMG + Flächenschaden 1 – oder mit „Heilmagie (30/E)“ heilst du 30 HP & entfernst Effekte!"
+            : "Jeder deiner Charaktere darf in der Battle-Phase genau 1 Move einsetzen.",
+          task: `Klicke rechts in der Sidebar auf den markierten Move von ${attackerName}!`,
+          highlight: {
+            button: "move_btn",
+            preferredMoveIndex: 0,
+            pointerLabel: "👆 Move wählen!",
+          },
+        };
+      }
+
+      // Substep A: Click unmoved character on board!
+      return {
+        step: isRound2 ? 10 : 12,
+        totalSteps,
+        roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+        badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Kampf`,
+        title: `Angriff mit ${attackerName}!`,
+        body: "Alle grün umrandeten Charaktere auf deinem Feld können in dieser Battle-Phase noch 1 Move ausführen.",
+        task: `Klicke auf „${attackerName}“ (Zone ${unmovedZone + 1}), um rechts seine Moves auszuwählen.`,
+        highlight: { myCharZone: unmovedZone, pointerLabel: "👆 Klicken!" },
+      };
+    }
+
+    // All moves done -> End Battle Phase
+    return {
+      step: isRound2 ? 10 : 12,
+      totalSteps,
+      roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+      badge: `Schritt ${isRound2 ? 10 : 12} / 12 • Battle beenden`,
+      title: "Alle Angriffe ausgeführt!",
+      body: "Alle deine Charaktere haben in dieser Runde gehandelt. Beende jetzt die Battle-Phase, um an Sensei Bot zu übergeben.",
+      task: "Klicke rechts auf „Battle beenden → End-Phase“.",
+      highlight: { button: "phase_end", pointerLabel: "👆 Zug beenden" },
+    };
+  }
+
+  // ==================== ROUND 3 / TURN 5 (NORMAL-ITEM + JUVIA + HP-OPFER) ====================
+  if (view.turnNumber === 5 && view.phase === "MAIN" && view.activeSeat === 0) {
+    const hasHerz = (me.handM ?? []).some((c) => c.cardId === "item-das-herz-der-karten");
+    const hasJuvia = (me.handM ?? []).some((c) => c.cardId === "char-juvia");
+
+    if (hasHerz && firstEmptyItemZone !== -1) {
+      const selHerz = ui.pendingKind === "PLAY_ITEM" && ui.pendingCardId === "item-das-herz-der-karten";
+      return {
+        step: 11,
+        totalSteps,
+        roundLabel: "Runde 3 • Zug 5",
+        badge: "Schritt 11 / 12 • Normal-Item",
+        title: "Normal-Item „Das Herz der Karten“!",
+        body: "Normal-Items lösen sofort ihren Effekt aus und wandern danach auf den Friedhof (halten also keinen dauerhaften Slot belegt). Damit darfst du dir eine Wunsch-Karte aus dem Deck suchen!",
+        task: selHerz
+          ? `Klicke auf Item ${firstEmptyItemZone + 1} (oder rechts auf „Direkt aktivieren“)!`
+          : `Spiele „Das Herz der Karten“ aus deiner Hand auf Item ${firstEmptyItemZone + 1} (oder überspringe direkt zur Battle-Phase).`,
+        highlight: selHerz
+          ? { myItemZone: firstEmptyItemZone, pointerLabel: "👆 Aktivieren!" }
+          : { handCardId: "item-das-herz-der-karten", myItemZone: firstEmptyItemZone, pointerLabel: "👆 Spielen!" },
+      };
+    }
+
+    if (hasJuvia && !me.freeSummonUsed && firstEmptyCharZone !== -1) {
+      const selJuvia = ui.pendingKind === "SUMMON" && ui.pendingCardId === "char-juvia";
+      return {
+        step: 11,
+        totalSteps,
+        roundLabel: "Runde 3 • Zug 5",
+        badge: "Schritt 11 / 12 • Synergie",
+        title: "Juvia (80 HP) aufs Feld – unangreifbar dank Meer!",
+        body: "Weil dein Perma-Item „Meer“ noch liegt, ist Juvia auf dem Feld komplett unangreifbar! Mit deiner Gratisbeschwörung (Wasser) kommt sie direkt dazu.",
+        task: selJuvia
+          ? `Klicke auf Zone ${firstEmptyCharZone + 1}!`
+          : `Ziehe „Juvia“ aus deiner Hand auf Zone ${firstEmptyCharZone + 1}.`,
+        highlight: selJuvia
+          ? { myCharZone: firstEmptyCharZone, pointerLabel: "👆 Hier ablegen!" }
+          : { handCardId: "char-juvia", myCharZone: firstEmptyCharZone, pointerLabel: "👆 Beschwören!" },
+      };
+    }
+
+    return {
+      step: 12,
+      totalSteps,
+      roundLabel: "Runde 3 • Zug 5",
+      badge: "Schritt 12 / 12 • Finale Battle-Phase",
+      title: "Auf in Runde 3 – volle Offensive!",
+      body: "Dein komplettes Wasser/Wind-Team steht! Räume Sensei Bots Feld ab und lande direkte Treffer auf seine LP.",
+      task: "Klicke rechts auf „⚔️ Battle-Phase“!",
+      highlight: { button: "phase_battle", pointerLabel: "👆 In den Kampf!" },
+    };
+  }
+
+  // END PHASE (Discard if > 5 M cards)
   if (view.phase === "END" && view.activeSeat === 0) {
     const needDiscard = me.handMCount > 5;
     return {
-      step: view.turnNumber === 1 ? 6 : 7,
+      step: Math.min(12, view.turnNumber <= 2 ? 8 : view.turnNumber <= 4 ? 10 : 12),
       totalSteps,
-      badge: "End Phase",
+      roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+      badge: "End-Phase",
       title: needDiscard ? "Handlimit beachten (max. 5 M-Karten)" : "Zug abschließen",
       body: needDiscard
-        ? "Am Ende deines Zuges darfst du höchstens 5 Karten auf der Main-Hand behalten."
-        : "Dein Zug ist komplett fertig!",
+        ? "Am Ende deines Zuges darfst du höchstens 5 Karten auf deiner Main-Hand behalten."
+        : "Dein Zug ist fertig!",
       task: needDiscard
-        ? "Klicke eine Karte aus deiner Main-Hand an, um sie auf den Friedhof abzuwerfen."
-        : "Klicke rechts auf „Zug beenden“, um an Sensei Bot zu übergeben.",
+        ? "Klicke eine überzählige Karte in deiner Main-Hand an, um sie abzuwerfen."
+        : "Klicke rechts auf Weiter.",
     };
   }
 
-  // Bot's turn (Turn 2, 4, ...)
-  if (view.activeSeat === 1) {
+  // Sensei Bot turns 4 & 6
+  if (view.activeSeat === 1 && view.turnNumber <= 6) {
     return {
-      step: view.turnNumber <= 2 ? 6 : 8,
+      step: view.turnNumber === 4 ? 10 : 12,
       totalSteps,
-      badge: view.turnNumber <= 2 ? "Schritt 6 / 8 • Gegnerzug" : "Schritt 8 / 8 • Gegnerzug",
+      roundLabel: `Runde ${roundNum} • Zug ${view.turnNumber}`,
+      badge: "Gegnerzug",
       title: "🤖 Sensei Bot ist am Zug",
-      body: "Beobachte kurz, wie Sensei Bot zieht, beschwört und angreift. Wenn du ein Quick-Item auf der A-Hand hast, kannst du sogar in seinem Zug reagieren!",
-      task: hasPriority
-        ? "Du hast kurz Priorität – reagiere mit einem Quick-Item oder klicke rechts auf „Nicht reagieren“."
-        : "Einen Moment – Sensei Bot führt seine Züge aus...",
+      body: "Sensei Bot zieht seine geskripteten Karten, ruft Verstärkung und greift an. Beobachte, wie deine Ausrüstung & Effekte wirken!",
+      task: "Einen Moment – Sensei Bot handelt...",
     };
   }
 
-  // Turn 5+ free practice against Sensei Bot
+  // Turn 7+ (Round 4+): Free practice completed!
   return {
-    step: 8,
+    step: 12,
     totalSteps,
-    badge: "Schritt 8 / 8 • Freies Training",
-    title: "🎉 Du hast alle Grundregeln drauf!",
-    body: "Von hier an kannst du das Trainings-Duell gegen Sensei Bot frei weiterspielen (z. B. Fähigkeiten aktivieren, Kisame + Meer + Samehada testen) oder direkt zur Deckbuilder-Tour wechseln.",
-    task: "Spiele weiter bis 0 LP oder klicke oben auf „Deckbuilder-Tour“ / „Beenden“.",
+    roundLabel: `Runde ${roundNum} • Freies Training`,
+    badge: "Alle 3 Tutorial-Runden geschafft!",
+    title: "🎉 Du beherrschst jetzt alle Regeln!",
+    body: "Die 3 geführten Runden sind abgeschlossen. Spiele das Match gern frei gegen Sensei Bot zu Ende (bis 0 LP) oder schau dir jetzt die Deckbuilder-Tour an!",
+    task: "Spiele frei weiter oder klicke oben auf „📚 Deckbuilder-Tour“.",
     completed: true,
   };
 }
